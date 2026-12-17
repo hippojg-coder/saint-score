@@ -9,4 +9,4 @@
 - AI 채보: [Spotify Basic Pitch](https://github.com/spotify/basic-pitch-ts) (Apache-2.0, `vendor/BASIC-PITCH-LICENSE.txt`)
 
 ---
-© 2026 김론론. All rights reserved. (Basic Pitch 관련 파일은 Apache-2.0)
+© 2026 김론론. All rights reserved. (Basic Pitch 관련 파일은 Apache-2.0, 글꼴 Pretendard·Noto Music은 SIL OFL 1.1)
