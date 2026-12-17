@@ -8,61 +8,107 @@
 <meta property="og:title" content="Saint Score · 소리를 악보로">
 <meta property="og:description" content="허밍·노래·악기 소리를 악보(MusicXML, PDF)와 MIDI로 변환">
 <meta property="og:type" content="website">
-<meta name="theme-color" content="#203d75">
+<meta name="theme-color" content="#6d5dfc">
+<meta name="author" content="김론론">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23203d75'/%3E%3Cellipse cx='26' cy='44' rx='10' ry='7' transform='rotate(-20 26 44)' fill='white'/%3E%3Cpath d='M35 42V12l12 6' stroke='white' stroke-width='4' fill='none'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Music&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
-  body { font: 16px system-ui; background: #f4f6fa; color: #18243b; max-width: 850px; margin: auto; padding: 24px; }
-  h1 { margin-bottom: 4px; }
-  h2 { font-size: 17px; margin: 0 0 8px; color: #203d75; }
-  section { background: white; border-radius: 16px; padding: 20px; margin: 16px 0; }
-  button, input, select { font: inherit; margin: 4px; padding: 9px; }
-  button { background: #203d75; color: white; border: 0; border-radius: 8px; }
-  button.ghost { background: #e8edf6; color: #203d75; }
-  button:disabled { opacity: .4; }
-  label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-right: 6px; }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 4px 0; }
+  :root { --p: #6d5dfc; --b: #3f7cff; --ink: #1b1f3b; --sub: #646b8c; --line: #e3e6f5; --soft: #f0f1ff; --grad: linear-gradient(120deg, #7b5cff 0%, #5a72ff 55%, #3f8cff 100%); }
+  * { box-sizing: border-box; }
+  body { font: 16px/1.55 'Pretendard Variable', Pretendard, system-ui, sans-serif; color: var(--ink); margin: 0 auto; max-width: 980px; padding: 24px 20px;
+    background: radial-gradient(1200px 500px at 85% -10%, #dcd9ff 0%, transparent 60%), linear-gradient(180deg, #eef0ff 0%, #f6f7ff 60%, #eef2ff 100%); min-height: 100vh; }
+  /* 상단 히어로 */
+  .hero { position: relative; overflow: hidden; background: var(--grad); color: white; border-radius: 28px; padding: 30px 32px; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px; align-items: center;
+    box-shadow: 0 20px 50px rgba(88, 92, 255, .28); }
+  .hero::after { content: ''; position: absolute; right: -120px; bottom: -160px; width: 420px; height: 420px; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,.28), rgba(255,255,255,.05) 70%); pointer-events: none; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.35); font-size: 14px; font-weight: 600; }
+  .pill::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: white; box-shadow: 0 0 0 3px rgba(255,255,255,.3); }
+  .hero h1 { font-size: clamp(30px, 5vw, 46px); line-height: 1.12; margin: 14px 0 10px; letter-spacing: -.02em; font-weight: 800; }
+  .hero h1 small { display: block; font-size: .46em; font-weight: 600; opacity: .85; color: white; margin-top: 10px; letter-spacing: 0; }
+  .hero p { margin: 0; opacity: .9; font-size: 16px; }
+  .hero .brand { position: absolute; top: 26px; right: 30px; font-weight: 800; letter-spacing: .08em; font-size: 14px; opacity: .9; }
+  .cubes { width: 100%; max-width: 300px; justify-self: center; position: relative; z-index: 1; filter: drop-shadow(0 18px 24px rgba(30, 30, 120, .35)); }
+  /* 기능 카드 */
+  .featHead { font-size: 20px; font-weight: 800; margin: 30px 4px 14px; letter-spacing: -.01em; }
+  .featHead em { font-style: normal; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .feats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .feat { background: white; border-radius: 20px; padding: 18px; box-shadow: 0 8px 24px rgba(70, 80, 160, .08); position: relative; }
+  .feat .no { position: absolute; top: 16px; right: 18px; color: #c9cdf0; font-weight: 800; }
+  .feat b { display: block; margin: 12px 0 6px; font-size: 17px; line-height: 1.35; }
+  .feat b span { color: var(--p); }
+  .feat p { margin: 0; color: var(--sub); font-size: 14px; }
+  .ico { width: 44px; height: 44px; border-radius: 14px; background: var(--soft); display: grid; place-items: center; color: var(--p); }
+  .ico svg { width: 22px; height: 22px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .tags i { font-style: normal; font-size: 12px; font-weight: 600; color: #5b4bd6; background: var(--soft); padding: 4px 10px; border-radius: 999px; }
+  /* 작업 카드 */
+  section { background: white; border-radius: 24px; padding: 24px; margin: 18px 0; box-shadow: 0 10px 30px rgba(70, 80, 160, .08); border: 1px solid rgba(255,255,255,.8); }
+  h2 { display: flex; align-items: center; gap: 10px; font-size: 20px; margin: 0 0 12px; color: var(--ink); letter-spacing: -.01em; }
+  h2 .num { width: 34px; height: 34px; border-radius: 11px; background: var(--grad); color: white; display: grid; place-items: center; font-size: 14px; font-weight: 800; }
+  button, input, select { font: inherit; margin: 4px; padding: 9px 12px; }
+  input, select { border: 1px solid var(--line); border-radius: 12px; background: #fafbff; color: var(--ink); }
+  input:focus, select:focus, button:focus-visible { outline: 3px solid rgba(109, 93, 252, .3); outline-offset: 1px; }
+  input[type=checkbox] { accent-color: var(--p); width: 18px; height: 18px; padding: 0; }
+  input[type=file] { background: var(--soft); border-style: dashed; padding: 10px; max-width: 100%; }
+  button { background: var(--grad); color: white; border: 0; border-radius: 999px; padding: 10px 18px; font-weight: 700; cursor: pointer; box-shadow: 0 6px 16px rgba(90, 100, 255, .25); transition: transform .1s, box-shadow .1s; }
+  button:hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(90, 100, 255, .32); }
+  button.ghost { background: var(--soft); color: #4b3fd0; box-shadow: none; }
+  button:disabled { opacity: .4; transform: none; cursor: default; }
+  label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-right: 6px; color: #333a5c; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 6px 0; }
+  a { color: var(--p); }
   svg { width: 100%; height: auto; display: block; }
-  #score { margin: 10px 0; }
+  #score { margin: 14px 0; }
+  #score svg { background: white; }
   #score .note { cursor: pointer; }
   .music { font-family: 'Noto Music', 'Bravura', 'Segoe UI Symbol', 'Apple Symbols', serif; }
-  audio { max-width: 100%; }
+  audio { max-width: 100%; margin-top: 6px; }
   td, th { padding: 6px; text-align: left; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  tr:nth-child(even) { background: #f6f8fb; }
-  small { color: #667; }
-  #status { font-weight: 600; }
+  tr:nth-child(even) { background: #f6f7ff; }
+  details summary { cursor: pointer; color: var(--sub); }
+  small { color: var(--sub); }
+  #status { font-weight: 700; color: #4b3fd0; background: var(--soft); border-radius: 12px; padding: 10px 14px; }
   [hidden] { display: none !important; }
   #liveBox { margin: 8px 0; }
   .liveHead { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 6px; }
   #liveNote { font-size: 30px; font-weight: 800; min-width: 64px; }
-  #liveSol { font-size: 18px; color: #203d75; }
+  #liveSol { font-size: 18px; color: var(--p); }
   #liveCents { font-size: 15px; font-variant-numeric: tabular-nums; min-width: 52px; }
-  .meter { flex: 1; min-width: 80px; max-width: 180px; height: 8px; background: #e8edf6; border-radius: 4px; overflow: hidden; align-self: center; }
+  .meter { flex: 1; min-width: 80px; max-width: 180px; height: 8px; background: var(--soft); border-radius: 4px; overflow: hidden; align-self: center; }
   .meter i { display: block; height: 100%; width: 0; background: #2f9e44; transition: width .08s; }
   #liveMsg { width: 100%; font-weight: 600; }
-  #live { width: 100%; height: 240px; background: #fbfcfe; border: 1px solid #e3e8f2; border-radius: 10px; display: block; }
-  @media (max-width: 600px) { body { padding: 8px; } section { padding: 12px; } select { max-width: 100%; } }
+  #live { width: 100%; height: 240px; background: #fbfbff; border: 1px solid var(--line); border-radius: 14px; display: block; }
   #score .note:focus { outline: none; }
   #score .note:focus-visible ellipse { stroke: #1c7ed6; stroke-width: 3; }
-  #editPop { position: absolute; z-index: 10; background: white; border-radius: 12px; padding: 10px; width: 300px; max-width: calc(100vw - 16px); box-sizing: border-box;
-    box-shadow: 0 6px 24px rgba(20, 36, 70, .22); border: 1px solid #e3e8f2; }
+  #editPop { position: absolute; z-index: 10; background: white; border-radius: 18px; padding: 12px; width: 300px; max-width: calc(100vw - 16px);
+    box-shadow: 0 16px 40px rgba(50, 50, 140, .25); border: 1px solid var(--line); }
   #editPop .popHead { display: flex; align-items: baseline; gap: 8px; margin: 0 4px 4px; }
   #editPop .popHead b { font-size: 22px; }
-  #editPop button { padding: 7px 8px; margin: 2px; font-size: 14px; }
+  #editPop button { padding: 7px 10px; margin: 2px; font-size: 14px; }
   #editPop input { font-size: 14px; }
   #editPop small { display: block; margin: 4px; }
-  .kidsBox { background: #fff4e6; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
-  .kidsBox small { display: block; margin-top: 4px; }
-  .kidsMain { font-weight: 700; font-size: 17px; color: #c2410c; }
-  .kidsMain input { width: 20px; height: 20px; }
+  .kidsBox { background: linear-gradient(120deg, #f3efff, #eaf1ff); border: 1px solid #ddd6ff; border-radius: 18px; padding: 14px 16px; margin-bottom: 10px; }
+  .kidsBox small { display: block; margin-top: 6px; }
+  .kidsMain { font-weight: 800; font-size: 18px; color: #4b3fd0; }
+  .kidsMain input { width: 22px; height: 22px; }
   select:disabled { opacity: .45; }
-  footer { font-size: 13px; color: #667; margin: 24px 0 8px; }
+  footer { font-size: 13px; color: var(--sub); margin: 28px 4px 8px; }
+  footer .copy { margin-top: 8px; font-weight: 600; color: #4b4f73; }
+  @media (max-width: 760px) {
+    .hero { grid-template-columns: 1fr; padding: 24px 20px; }
+    .hero .brand { display: none; }
+    .cubes { max-width: 220px; order: -1; justify-self: end; margin: -6px -6px -30px 0; }
+    .feats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 600px) { body { padding: 10px; } section { padding: 16px; border-radius: 20px; } select { max-width: 100%; } .feat { padding: 14px; } .feat b { font-size: 15px; } }
   #printHead { display: none; }
   @page { size: A4 portrait; margin: 14mm 13mm; }
   @media print {
-    body { background: white; padding: 0; max-width: none; margin: 0; color: black; }
+    body { background: white; padding: 0; max-width: none; margin: 0; color: black; min-height: 0; }
+    section { box-shadow: none; border: 0; }
     body > *:not(#scoreSection) { display: none; }
     #scoreSection { padding: 0; margin: 0; border-radius: 0; }
     #scoreSection > *:not(#score):not(#printHead) { display: none; }
@@ -74,12 +120,32 @@
 </style>
 </head>
 <body>
-<h1>Saint Score <small>0.19 alpha</small></h1>
-<p>소리를 악보로 · AI 다중 음정 채보 실험실</p>
+<header class="hero">
+  <div style="position:relative;z-index:1">
+    <span class="pill">Saint Score 0.19 · 무료 공개</span>
+    <h1>소리를 악보로,<br>쉽게 치는 악보까지<small>허밍·피아노·노래를 악보와 MIDI로</small></h1>
+    <p>부르거나 쳐서 녹음하면 AI가 음을 찾아 악보로 적고, 아이도 칠 수 있는 쉬운 악보로 바꿔 줍니다.</p>
+  </div>
+  <span class="brand">SAINT SCORE</span>
+  <svg class="cubes" viewBox="0 0 300 260" aria-hidden="true"><defs>
+<linearGradient id="tp" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f1e6ff" stop-opacity=".95"/><stop offset="1" stop-color="#b9a4ff" stop-opacity=".9"/></linearGradient>
+<linearGradient id="tb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#dbe8ff" stop-opacity=".95"/><stop offset="1" stop-color="#7fa8ff" stop-opacity=".9"/></linearGradient>
+<linearGradient id="cl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8f7dff" stop-opacity=".9"/><stop offset="1" stop-color="#5b5ef5" stop-opacity=".75"/></linearGradient>
+<linearGradient id="cr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6c9bff" stop-opacity=".9"/><stop offset="1" stop-color="#3f6ff0" stop-opacity=".75"/></linearGradient>
+</defs><ellipse cx="150" cy="238" rx="120" ry="16" fill="rgba(30,30,120,.18)"/><polygon points="89.4,55.0 150.0,90.0 150.0,144.6 89.4,109.6" fill="url(#cl)"/><polygon points="150.0,90.0 210.6,55.0 210.6,109.6 150.0,144.6" fill="url(#cr)"/><polygon points="150.0,20.0 210.6,55.0 150.0,90.0 89.4,55.0" fill="url(#tp)" stroke="rgba(255,255,255,.85)" stroke-width="1.5"/><polyline points="89.4,109.6 150.0,144.6 210.6,109.6" fill="none" stroke="rgba(255,255,255,.35)"/><line x1="150.0" y1="90.0" x2="150.0" y2="144.6" stroke="rgba(255,255,255,.55)"/><text transform="matrix(0.866,-0.5,0.866,0.5,150.0,55.0)" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="800" fill="white" style="paint-order:stroke" stroke="rgba(80,60,200,.25)" stroke-width="2">MIDI</text><polygon points="157.3,94.2 217.9,129.2 217.9,183.8 157.3,148.8" fill="url(#cl)"/><polygon points="217.9,129.2 278.5,94.2 278.5,148.8 217.9,183.8" fill="url(#cr)"/><polygon points="217.9,59.2 278.5,94.2 217.9,129.2 157.3,94.2" fill="url(#tb)" stroke="rgba(255,255,255,.85)" stroke-width="1.5"/><polyline points="157.3,148.8 217.9,183.8 278.5,148.8" fill="none" stroke="rgba(255,255,255,.35)"/><line x1="217.89440000000002" y1="129.2" x2="217.89440000000002" y2="183.79999999999998" stroke="rgba(255,255,255,.55)"/><text transform="matrix(0.866,-0.5,0.866,0.5,217.9,94.2)" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="800" fill="white" style="paint-order:stroke" stroke="rgba(80,60,200,.25)" stroke-width="2">AI</text><polygon points="21.5,94.2 82.1,129.2 82.1,183.8 21.5,148.8" fill="url(#cl)"/><polygon points="82.1,129.2 142.7,94.2 142.7,148.8 82.1,183.8" fill="url(#cr)"/><polygon points="82.1,59.2 142.7,94.2 82.1,129.2 21.5,94.2" fill="url(#tb)" stroke="rgba(255,255,255,.85)" stroke-width="1.5"/><polyline points="21.5,148.8 82.1,183.8 142.7,148.8" fill="none" stroke="rgba(255,255,255,.35)"/><line x1="82.1056" y1="129.2" x2="82.1056" y2="183.79999999999998" stroke="rgba(255,255,255,.55)"/><text transform="matrix(0.866,-0.5,0.866,0.5,82.1,94.2)" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="800" fill="white" style="paint-order:stroke" stroke="rgba(80,60,200,.25)" stroke-width="2">허밍</text><polygon points="89.4,133.4 150.0,168.4 150.0,223.0 89.4,188.0" fill="url(#cl)"/><polygon points="150.0,168.4 210.6,133.4 210.6,188.0 150.0,223.0" fill="url(#cr)"/><polygon points="150.0,98.4 210.6,133.4 150.0,168.4 89.4,133.4" fill="url(#tp)" stroke="rgba(255,255,255,.85)" stroke-width="1.5"/><polyline points="89.4,188.0 150.0,223.0 210.6,188.0" fill="none" stroke="rgba(255,255,255,.35)"/><line x1="150.0" y1="168.4" x2="150.0" y2="223.0" stroke="rgba(255,255,255,.55)"/><text transform="matrix(0.866,-0.5,0.866,0.5,150.0,133.4)" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="800" fill="white" style="paint-order:stroke" stroke="rgba(80,60,200,.25)" stroke-width="2">악보</text></svg>
+</header>
+
+<div class="featHead">Saint Score로 <em>이런 걸</em> 할 수 있어요</div>
+<div class="feats">
+  <div class="feat"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span><span class="no">01</span><b>부르거나 쳐서<br><span>바로 녹음</span></b><div class="tags"><i>#허밍</i><i>#피아노</i><i>#노래</i></div></div>
+  <div class="feat"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l2.5 2.5M16.5 16.5 19 19M5 19l2.5-2.5M16.5 7.5 19 5"/></svg></span><span class="no">02</span><b><span>AI 채보</span>로<br>음 하나하나까지</b><p>단선율 분석과 Basic Pitch AI</p></div>
+  <div class="feat"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></span><span class="no">03</span><b><span>어린이 악보</span><br>자동 편곡</b><p>다장조 · 쉬운 리듬 · 손가락 번호</p></div>
+  <div class="feat"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg></span><span class="no">04</span><b>MIDI · MusicXML<br><span>PDF 인쇄</span></b><p>악보 프로그램과 DAW로 바로</p></div>
+</div>
 
 <!-- 1. 음원 -->
 <section>
-  <h2>1. 음원</h2>
+  <h2><span class="num">01</span>음원 넣기</h2>
   <div class="row">
     <button id="rec">● 녹음 시작</button>
     <button id="stop" disabled>■ 녹음 종료</button>
@@ -119,7 +185,7 @@
 
 <!-- 2. 편곡 -->
 <section>
-  <h2>2. 편곡</h2>
+  <h2><span class="num">02</span>편곡하기</h2>
   <div class="kidsBox">
     <label class="kidsMain"><input type="checkbox" id="kids"> 어린이 악보 모드</label>
     <span id="kidsOpts" hidden>
@@ -162,7 +228,7 @@
 
 <!-- 3. 악보 -->
 <section id="scoreSection">
-  <h2>3. 악보</h2>
+  <h2><span class="num">03</span>악보 보기 · 내보내기</h2>
   <div class="row">
     <label>템포 <input id="bpm" type="number" min="40" max="240" step="0.5" value="120" style="width:70px"> BPM</label>
     <label><input type="checkbox" id="autoTempo" checked> 템포·첫 박 자동</label>
@@ -227,6 +293,7 @@
   음원은 이 브라우저 안에서만 분석되며 서버로 보내지 않습니다. AI 모드를 처음 쓸 때만 분석 모델을 내려받습니다.
   채보한 악보를 공유하거나 배포할 때의 저작권은 사용자에게 있습니다.
   AI 채보: <a href="https://github.com/spotify/basic-pitch-ts" target="_blank" rel="noopener">Spotify Basic Pitch</a> (Apache-2.0) · 악보 글꼴: Noto Music (OFL)
+  <div class="copy">© 2026 김론론. All rights reserved.</div>
 </footer>
 
 <script>
