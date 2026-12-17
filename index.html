@@ -53,6 +53,11 @@
   #editPop button { padding: 7px 8px; margin: 2px; font-size: 14px; }
   #editPop input { font-size: 14px; }
   #editPop small { display: block; margin: 4px; }
+  .kidsBox { background: #fff4e6; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+  .kidsBox small { display: block; margin-top: 4px; }
+  .kidsMain { font-weight: 700; font-size: 17px; color: #c2410c; }
+  .kidsMain input { width: 20px; height: 20px; }
+  select:disabled { opacity: .45; }
   footer { font-size: 13px; color: #667; margin: 24px 0 8px; }
   #printHead { display: none; }
   @page { size: A4 portrait; margin: 14mm 13mm; }
@@ -69,7 +74,7 @@
 </style>
 </head>
 <body>
-<h1>Saint Score <small>0.18 alpha</small></h1>
+<h1>Saint Score <small>0.19 alpha</small></h1>
 <p>소리를 악보로 · AI 다중 음정 채보 실험실</p>
 
 <!-- 1. 음원 -->
@@ -115,6 +120,15 @@
 <!-- 2. 편곡 -->
 <section>
   <h2>2. 편곡</h2>
+  <div class="kidsBox">
+    <label class="kidsMain"><input type="checkbox" id="kids"> 어린이 악보 모드</label>
+    <span id="kidsOpts" hidden>
+      <label><input type="checkbox" id="kidsLH" checked> 쉬운 왼손</label>
+      <label><input type="checkbox" id="kidsFinger" checked> 손가락 번호</label>
+      <label><input type="checkbox" id="kidsColor" checked> 계이름 색</label>
+    </span>
+    <small>멜로디만 남겨 다장조(C)로 옮기고, 가운데 도~높은 라 안에서 박에 맞춘 쉬운 리듬으로 적어요. 왼손은 마디마다 화음 바닥음 하나. 원곡 노래는 보컬만 뽑은 파일(인터넷에서 'vocal remover' 검색)이나 따라 부른 허밍을 넣으면 훨씬 정확해요.</small>
+  </div>
   <div class="row">
     <label>난이도
       <select id="level">
@@ -635,7 +649,7 @@ const Arrange = (() => {
   }
 
   // 동시 발음 그룹마다 대표 멜로디 음 하나 선택
-  function melody(notes, line = false) {
+  function melody(notes, line = false, top = false) {
     const sorted = [...notes].sort((a, b) => a.start - b.start || b.m - a.m), groups = [];
     for (const n of sorted) {
       const g = groups[groups.length - 1];
@@ -644,7 +658,7 @@ const Arrange = (() => {
     const out = [];
     let prev = null;
     for (const g of groups) {
-      const score = n => Math.min(0.8, n.end - n.start) * 2 + (n.c ?? 0.5) * 0.7 + n.m * 0.035
+      const score = n => Math.min(0.8, n.end - n.start) * (top ? 1.2 : 2) + (n.c ?? 0.5) * 0.7 + n.m * (top ? 0.09 : 0.035)
         - (prev ? Math.max(0, Math.abs(n.m - prev.m) - 7) * 0.09 : 0);
       const n = g.reduce((a, b) => score(a) >= score(b) ? a : b);
       if (prev && n.start < prev.end) {
@@ -679,15 +693,15 @@ const Arrange = (() => {
   }
 
   // line: 혼자 부른 노래·허밍처럼 한 줄 선율인 음원 (저음·화음을 따로 만들지 않음)
-  function transform(notes, { level = 'original', filter = true, line = false } = {}) {
+  function transform(notes, { level = 'original', filter = true, line = false, top = false } = {}) {
     if (line) {
       if (level === 'original') return notes.map(n => ({ ...n }));
-      const lead = melody(filter ? clean(notes) : notes, true);
+      const lead = melody(filter ? clean(notes) : notes, true, top);
       return filter ? fixJumps(lead) : lead;
     }
     const base = level === 'original' || !filter ? notes : clean(notes);
     if (level === 'original' || level === 'advanced') return base.map(n => ({ ...n }));
-    const lead = melody(base);
+    const lead = melody(base, false, top);
     if (level !== 'intermediate') return lead;
     const bass = [];
     for (const n of lead) {
@@ -1014,27 +1028,124 @@ function applyLevel() {
     // 노래·허밍은 부른 높이가 제각각이라, 원곡 조성을 고르면 부른 조에서 그 조로 옮겨 적음 (가까운 쪽으로)
     if (line) keyShift = mod(mod(tonic + (minor ? 3 : 0)) - mod(sungKey.tonic + (sungKey.minor ? 3 : 0)) + 6) - 6;
   }
-  const source = keyShift ? original.map(n => ({ ...n, m: n.m + keyShift })) : original;
-  const arranged = Arrange.transform(source, { level: $('level').value, filter: $('simple').checked, line });
+  // 어린이 모드: 조표 없는 조(장조 → C, 단조 → A단조)로 가까운 쪽으로 옮김
+  const kids = $('kids').checked, origKey = key;
+  let kidShift = 0;
+  if (kids) {
+    kidShift = mod(-mod(key.tonic + (key.minor ? 3 : 0)) + 6) - 6;
+    key = { tonic: mod(key.tonic + kidShift), minor: key.minor };
+  }
+  const allShift = keyShift + kidShift;
+  const source = allShift ? original.map(n => ({ ...n, m: n.m + allShift })) : original;
+  let arranged = Arrange.transform(source, { level: kids ? 'beginner1' : $('level').value, filter: kids || $('simple').checked, line, top: kids });
+  if (kids && !line) arranged = Arrange.fixJumps(arranged);
   const transpose = clamp(Math.round(+$('transpose').value || 0), -12, 12);
 
   // 음역: 자동이면 단음(허밍)만 악보 읽기 좋은 높이로 옮기고, AI·MIDI는 실제 음역 유지
+  // 어린이 모드는 가운데 도(C4)~높은 라(A5) 안으로 접어 넣음
   let shift = 0;
   const oct = $('oct').value;
   if (oct === 'auto') {
-    if (line && arranged.length) shift = 12 * Math.round((71 - median(arranged.map(n => n.m + transpose))) / 12); // 노래·허밍은 높은음자리표 가운데(B4) 근처로
+    if (kids && arranged.length) shift = 12 * Math.round((67 - median(arranged.map(n => n.m + transpose))) / 12);
+    else if (line && arranged.length) shift = 12 * Math.round((71 - median(arranged.map(n => n.m + transpose))) / 12); // 노래·허밍은 높은음자리표 가운데(B4) 근처로
   } else shift = +oct;
+  const fold = m => { if (!kids || oct !== 'auto') return m; while (m < 60) m += 12; while (m > 81) m -= 12; return m; };
 
   notes = arranged.filter(n => !deleted.has(n.id)).map(n => {
-    const baseM = n.m + transpose + shift;
+    const baseM = fold(n.m + transpose + shift);
     return { ...n, baseM, m: clamp(baseM + (edits.get(n.id) || 0), 0, 127), edited: edits.has(n.id) };
   });
   outputKey = { tonic: mod(key.tonic + transpose), minor: key.minor };
   const changes = edits.size + deleted.size;
-  $('keyinfo').innerHTML = `<small>${keyShift ? `부른 조 ${Theory.keyName(sungKey)}에서 ${keyShift > 0 ? '+' : ''}${keyShift}반음 옮김 · ` : ''}원곡 ${Theory.keyName(key)}${auto ? ' (자동 추정, 틀릴 수 있음)' : ''} → 악보 ${Theory.keyName(outputKey)}`
+  $('keyinfo').innerHTML = `<small>${kids ? '<b>어린이 악보</b>: 멜로디만 · 쉬운 리듬 · ' : ''}${keyShift ? `부른 조 ${Theory.keyName(sungKey)}에서 ${keyShift > 0 ? '+' : ''}${keyShift}반음 옮김 · ` : ''}원곡 ${Theory.keyName(origKey)}${auto ? ' (자동 추정, 틀릴 수 있음)' : ''} → 악보 ${Theory.keyName(outputKey)}`
     + ` · 조옮김 ${transpose}반음 · 음역 ${shift / 12}옥타브${changes ? ` · 직접 수정 ${changes}개` : ''}</small>`;
   render();
 }
+
+/* =====================================================================
+ * 8.5 어린이 악보: 박에 맞춘 리듬, 쉬운 왼손, 손가락 번호
+ * ===================================================================== */
+const Kids = (() => {
+  // 멜로디(시작 순서)를 박에 맞춤: 가까운 박으로 옮겨도 앞·뒤 음과 부딪히지 않으면 옮김(엇박 → 정박),
+  // 짧은 쉼은 앞 음을 늘려 메우고, 마디를 넘는 음은 마디 끝에서 자름(붙임줄 없음)
+  function rhythm(rows, g, measureLen) {
+    const src = [...rows].sort((a, b) => a.s - b.s), out = [];
+    src.forEach((r, i) => {
+      const prev = out[out.length - 1], nextS = src[i + 1]?.s ?? Infinity;
+      let s = r.s;
+      const beat = Math.round(s / g) * g;
+      if ((!prev || beat > prev.s) && nextS >= beat + 1) s = beat;
+      if (prev && s <= prev.s) return; // 같은 자리에 두 음이면 앞 음만
+      out.push({ ...r, s });
+    });
+    out.forEach((r, i) => {
+      const nx = out[i + 1], mEnd = (Math.floor(r.s / measureLen) + 1) * measureLen;
+      let e = Math.max(r.e, r.s + 1);
+      if (nx && nx.s - e <= g) e = nx.s;        // 반 박 이하의 쉼은 메움
+      if (nx) e = Math.min(e, nx.s);
+      e = Math.min(e, mEnd);
+      r.e = Math.max(r.s + 1, e);
+    });
+    return out;
+  }
+
+  // 마디마다 멜로디를 가장 잘 감싸는 주요 화음(I, IV, V, vi, ii / 단조 i, iv, V, VI, III)의 바닥음 하나
+  function leftHand(mel, nMeasures, measureLen, ctx) {
+    const t = ctx.tonic;
+    const chords = (ctx.minor
+      ? [[0, [0, 3, 7], .3], [5, [5, 8, 0], .05], [7, [7, 11, 2], .1], [8, [8, 0, 3], -.05], [3, [3, 7, 10], -.15]]
+      : [[0, [0, 4, 7], .3], [5, [5, 9, 0], .05], [7, [7, 11, 2], .1], [9, [9, 0, 4], -.05], [2, [2, 5, 9], -.15]])
+      .map(([r, tri, bonus]) => ({ root: mod(t + r), tri: tri.map(x => mod(t + x)), bonus }));
+    const out = [];
+    for (let i = 0; i < nMeasures; i++) {
+      const a = i * measureLen, b = a + measureLen;
+      const inBar = mel.filter(r => r.s < b && r.e > a);
+      if (!inBar.length) continue;
+      let best = chords[0];
+      if (i < nMeasures - 1) {
+        let bv = -Infinity;
+        for (const c of chords) {
+          let v = c.bonus * measureLen;
+          for (const r of inBar) {
+            const w = Math.min(b, r.e) - Math.max(a, r.s) + (r.s === a ? measureLen / 4 : 0), pc = mod(r.m);
+            v += c.tri.includes(pc) ? w * (pc === c.root ? 1.3 : 1) : -0.6 * w;
+          }
+          if (v > bv) { bv = v; best = c; }
+        }
+      }
+      let m = 48 + best.root; if (m > 56) m -= 12; // 낮은 라(A2)~솔#3 사이
+      out.push({ id: 'L' + i, m, s: a, e: b, staff: 1, lh: true });
+    }
+    return out;
+  }
+
+  // 오른손 다섯 손가락 자리: 손이 덜 움직이도록, 다음 음들이 가장 많이 들어가는 자리로 옮김
+  function fingers(ds) {
+    const f = [];
+    let t = null;
+    for (let i = 0; i < ds.length; i++) {
+      const d = ds[i];
+      if (t === null || d < t || d > t + 4) {
+        let best = null;
+        for (let c = d - 4; c <= d; c++) {
+          let run = 0;
+          for (let j = i; j < ds.length && ds[j] >= c && ds[j] <= c + 4; j++) run++;
+          const cost = -run * 10 + Math.abs(c - (t ?? d - 2));
+          if (!best || cost < best.cost) best = { c, cost };
+        }
+        t = best.c;
+      }
+      f.push(d - t + 1);
+    }
+    return f;
+  }
+
+  // 계이름별 색 (도 빨강 ~ 시 분홍)
+  const COLORS = ['#e03131', '#f76707', '#d99a00', '#2f9e44', '#1c7ed6', '#7048e8', '#d6336c'];
+  const colorOf = (m, ctx) => COLORS[(Theory.spell(m, ctx).letter - ctx.map[ctx.rel].letter + 7) % 7];
+
+  return { rhythm, leftHand, fingers, colorOf };
+})();
 
 /* =====================================================================
  * 9. 악보 모델: 양자화 → 마디 → 슬라이스(화음/쉼표) → 음표 값 분해
@@ -1047,7 +1158,7 @@ const QUARTERS = [4, 3, 2, 1.5, 1, 0.75, 0.5, 0.25];
 function pickLen(p, left, g, beats) {
   let limit = left;
   if (p % g) limit = Math.min(limit, g - p % g);                    // 박 중간에서 시작하면 다음 박까지만
-  else if (beats === 4 && p > 0 && p < 2 * g) limit = Math.min(limit, 2 * g - p); // 4/4 가운데 경계 넘지 않기
+  else if (beats === 4 && p > 0 && p < 2 * g && !$('kids').checked) limit = Math.min(limit, 2 * g - p); // 4/4 가운데 경계 넘지 않기 (어린이 모드는 붙임줄보다 점음표)
   for (const q of QUARTERS) {
     const u = q * g;
     if (!Number.isInteger(u) || u > limit) continue;
@@ -1067,7 +1178,7 @@ function sliceMeasure(rows, a, b, g, beats, ctx) {
     const prev = events[events.length - 1];
     if (!sounding.length && prev?.rest) { prev.len += e - s; continue; }
     events.push({ start: s - a, len: e - s, rest: !sounding.length,
-      notes: sounding.map(r => ({ id: r.id, m: r.m, edited: r.edited, tieIn: r.s < s, tieOut: r.e > e })) });
+      notes: sounding.map(r => ({ id: r.id, m: r.m, edited: r.edited, finger: r.finger, lh: r.lh, tieIn: r.s < s, tieOut: r.e > e })) });
   }
   const pieces = [];
   for (const ev of events) {
@@ -1093,11 +1204,12 @@ function sliceMeasure(rows, a, b, g, beats, ctx) {
 }
 
 function buildScore() {
-  const g = +$('grid').value, beats = +$('meter').value, measureLen = beats * g;
+  const kids = $('kids').checked;
+  const g = kids ? 2 : +$('grid').value, beats = +$('meter').value, measureLen = beats * g;
   const unit = 60 / getBpm() / g;
   const useMap = !!beatMapData && $('autoTempo').checked;
   const ms = notes.map(n => n.m);
-  let mode = $('staff').value;
+  let mode = kids ? ($('kidsLH').checked ? 'grand' : 'treble') : $('staff').value;
   if (mode === 'auto') {
     // 동시에 울리는 음이 있고 음역이 가운데 도 위아래로 걸칠 때만 큰보표, 단선율은 보표 하나
     const sorted = [...notes].sort((a, b) => a.start - b.start);
@@ -1105,20 +1217,29 @@ function buildScore() {
     mode = poly && ms.some(m => m < 60) && ms.some(m => m >= 60) ? 'grand' : (!ms.length || median(ms) >= 57 ? 'treble' : 'bass');
   }
   const staves = mode === 'grand' ? ['G', 'F'] : mode === 'bass' ? ['F'] : ['G'];
-  const staffOf = m => mode === 'grand' && m < 60 ? 1 : 0;
+  const staffOf = m => !kids && mode === 'grand' && m < 60 ? 1 : 0; // 어린이 모드: 멜로디는 모두 오른손(위 보표)
+  const ctx = Theory.context(outputKey);
 
-  const rows = notes.map(n => {
+  let rows = notes.map(n => {
     // 박 지도가 있으면(노래·허밍, 템포 자동) 템포 변화를 따라 박 위치를 계산, 아니면 고정 템포
     const pos = t => useMap ? Hum.warp(beatMapData, t) * g : (t - timeOffset) / unit;
     const s = Math.max(0, Math.round(pos(n.start)));
     return { id: n.id, m: n.m, edited: n.edited, s, e: Math.max(s + 1, Math.round(pos(n.end))), staff: staffOf(n.m) };
-  }).sort((a, b) => a.staff - b.staff || a.m - b.m || a.s - b.s);
+  });
+  if (kids) {
+    rows = Kids.rhythm(rows, g, measureLen);
+    if ($('kidsFinger').checked) Kids.fingers(rows.map(r => Theory.spell(r.m, ctx).d)).forEach((f, i) => { rows[i].finger = f; });
+    if ($('kidsLH').checked) {
+      const last = rows.reduce((a, r) => Math.max(a, r.e), measureLen);
+      rows.push(...Kids.leftHand(rows, Math.ceil(last / measureLen), measureLen, ctx));
+    }
+  }
+  rows.sort((a, b) => a.staff - b.staff || a.m - b.m || a.s - b.s);
   const merged = []; // 양자화 후 겹치는 같은 음 합치기
   for (const r of rows) {
     const p = merged[merged.length - 1];
     if (p && p.staff === r.staff && p.m === r.m && r.s < p.e) p.e = Math.max(p.e, r.e); else merged.push({ ...r });
   }
-  const ctx = Theory.context(outputKey);
   const end = merged.reduce((a, r) => Math.max(a, r.e), measureLen);
   const measures = [];
   for (let i = 0; i < Math.ceil(end / measureLen); i++) {
@@ -1158,7 +1279,9 @@ function render() {
   const wide = (box.clientWidth || 720) >= 560;
   if (printBars === null) lastWide = wide;
   const { g, staves, measures, measureLen, beats, ctx } = buildScore();
-  const grand = staves.length === 2, per = printBars ?? (wide ? 2 : 1), W = { 1: 400, 2: 720, 3: 960, 4: 1180 }[per];
+  const kids = $('kids').checked, kColor = kids && $('kidsColor').checked;
+  const grand = staves.length === 2, per = printBars ?? (wide ? 2 : 1);
+  const W = Math.round({ 1: 400, 2: 720, 3: 960, 4: 1180 }[per] * (kids ? 0.82 : 1)); // 어린이: 같은 폭에 더 크게
   const bases = grand ? [110, 230] : [110], H = grand ? 290 : 170;
   const bottomD = staves.map(c => c === 'G' ? 30 : 18);
   const yOf = (d, st) => bases[st] - (d - bottomD[st]) * 5;
@@ -1240,8 +1363,9 @@ function render() {
             const hx = x + h.dx;
             for (let l = base + 10; l <= h.y; l += 10) s += ledger(hx, l);
             for (let l = base - 50; l >= h.y; l -= 10) s += ledger(hx, l);
-            const col = h.id === selId ? '#1c7ed6' : h.edited ? '#d9480f' : 'currentColor';
-            s += `<g class="note" tabindex="0" role="button" aria-label="${noteName(h.m)} 음표 수정" data-id="${h.id}" onclick="editNote('${h.id}', this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();editNote('${h.id}', this)}" style="color:${col}">`
+            const col = h.id === selId ? '#1c7ed6' : kColor ? Kids.colorOf(h.m, ctx) : h.edited ? '#d9480f' : 'currentColor';
+            s += (h.lh ? `<g style="color:${kColor ? Kids.colorOf(h.m, ctx) : 'currentColor'}">`
+              : `<g class="note" tabindex="0" role="button" aria-label="${noteName(h.m)} 음표 수정" data-id="${h.id}" onclick="editNote('${h.id}', this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();editNote('${h.id}', this)}" style="color:${col}">`)
               + `<rect x="${hx - 10}" y="${h.y - 8}" width="20" height="16" fill="transparent"/>`
               + `<ellipse cx="${hx}" cy="${h.y}" rx="6.2" ry="4.3" transform="rotate(-20 ${hx} ${h.y})" fill="${filled ? 'currentColor' : 'white'}" stroke="currentColor" stroke-width="1.4"/>`
               + (h.acc != null ? `<text x="${h.ax}" y="${h.y}" font-size="15" text-anchor="middle" dominant-baseline="central" fill="currentColor">${ACC_GLYPH[h.acc]}</text>` : '')
@@ -1292,11 +1416,17 @@ function render() {
             else if (!(pv && pv.p.type === '16th')) { const xs = sx(it), xe = nx ? xs + 9 : xs - 9; s += bar(Math.min(xs, xe), Math.max(xs, xe), 7.5); }
           });
         }
-        // 계이름: 아래로 내린 기둥·이음줄과 겹치지 않게
+        // 계이름: 아래로 내린 기둥·이음줄과 겹치지 않게 (어린이: 크고 색깔 있게)
         if (solMode !== 'off') for (const it of info) {
           if (it.p.rest || it.heads.length !== 1 || it.heads[0].tieIn) continue;
-          const h = it.heads[0], stemLow = !it.up && it.p.type !== 'whole' ? (it.stemEnd ?? h.y + 32) + 14 : 0;
-          s += `<text x="${it.x}" y="${Math.max(base + 34, h.y + 20, stemLow)}" font-size="12" text-anchor="middle" fill="#556">${Theory.solfege(h.m, ctx, solMode)}</text>`;
+          const h = it.heads[0], stemLow = !it.up && it.p.type !== 'whole' ? (it.stemEnd ?? h.y + 32) + (kids ? 17 : 14) : 0;
+          s += `<text x="${it.x}" y="${Math.max(base + (kids ? 38 : 34), h.y + (kids ? 24 : 20), stemLow)}" font-size="${kids ? 16 : 12}" font-weight="${kids ? 700 : 400}" text-anchor="middle" fill="${kColor ? Kids.colorOf(h.m, ctx) : '#556'}">${Theory.solfege(h.m, ctx, solMode)}</text>`;
+        }
+        // 손가락 번호: 오른손 음표 위 (기둥·이음줄 위로)
+        if (kids) for (const it of info) {
+          if (it.p.rest || it.heads.length !== 1 || it.heads[0].tieIn || !it.heads[0].finger) continue;
+          const h = it.heads[0], top = it.up && it.p.type !== 'whole' ? (it.stemEnd ?? h.y - 32) : h.y - 6;
+          s += `<text x="${it.x}" y="${Math.min(base - 50, top - 8)}" font-size="13" font-weight="700" text-anchor="middle" fill="#334">${h.finger}</text>`;
         }
       });
       s += mi === measures.length - 1
@@ -1430,7 +1560,7 @@ function toMusicXML() {
   const grand = staves.length === 2, bpm = getBpm();
   let xml = '<?xml version="1.0" encoding="UTF-8"?>'
     + '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">'
-    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.18</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
+    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.19</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
   measures.forEach((staffPieces, i) => {
     xml += `<measure number="${i + 1}">`;
     if (i === 0) {
@@ -1616,7 +1746,15 @@ async function play() {
     await ctx.resume();
     stopPlayback();
     $('audio').pause();
-    const seq = [...notes].sort((a, b) => a.start - b.start), t0 = ctx.currentTime + 0.15, offset = seq[0].start;
+    // 어린이 모드는 악보에 적힌 그대로(쉬워진 리듬 + 왼손) 들려줌
+    let seq;
+    if ($('kids').checked) {
+      const { g, merged } = buildScore(), u = 60 / getBpm() / g;
+      seq = merged.map(r => ({ m: r.m, start: r.s * u, end: r.e * u - 0.02 }));
+    } else seq = [...notes];
+    seq.sort((a, b) => a.start - b.start);
+    if (!seq.length) { stopPlayback(); return; }
+    const t0 = ctx.currentTime + 0.15, offset = seq[0].start;
     let i = 0;
     const bus = ctx.createDynamicsCompressor();
     bus.connect(ctx.destination);
@@ -1730,6 +1868,17 @@ $('merge').onchange = () => {
   showResultStatus();
 };
 for (const id of ['level', 'key', 'simple', 'oct', 'transpose']) $(id).onchange = applyLevel;
+
+// 어린이 악보 모드: 다른 난이도·격자·보표 설정 대신 어린이용 설정 사용
+function syncKidsUI() {
+  const on = $('kids').checked;
+  $('kidsOpts').hidden = !on;
+  for (const id of ['level', 'grid', 'staff', 'simple']) $(id).disabled = on;
+  if (on) { $('printBars').value = '2'; if ($('solfege').value === 'off') $('solfege').value = 'movable'; }
+}
+$('kids').onchange = () => { stopPlayback(); syncKidsUI(); closePop(false); applyLevel(); };
+for (const id of ['kidsLH', 'kidsFinger', 'kidsColor']) $(id).onchange = render;
+syncKidsUI();
 $('bpm').onchange = () => { if (detectedTempo && +$('bpm').value !== detectedTempo.bpm) $('autoTempo').checked = false; render(); };
 for (const id of ['meter', 'grid', 'staff', 'solfege']) $(id).onchange = render;
 $('restore').onclick = () => {
