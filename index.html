@@ -15,7 +15,7 @@
 <meta name="theme-color" content="#6d5dfc">
 <meta name="author" content="김론론">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23203d75'/%3E%3Cellipse cx='26' cy='44' rx='10' ry='7' transform='rotate(-20 26 44)' fill='white'/%3E%3Cpath d='M35 42V12l12 6' stroke='white' stroke-width='4' fill='none'/%3E%3C/svg%3E">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob: data: https://huggingface.co https://*.hf.co; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="stylesheet" href="vendor/fonts/pretendard.css">
 <style>@font-face { font-family: 'Noto Music'; font-style: normal; font-weight: 400; font-display: swap; src: url(vendor/fonts/noto-music-music-400-normal.woff2) format('woff2'); unicode-range: U+25CC, U+2669-266F, U+1D000-1D0F5, U+1D100-1D245; }</style>
 <style>
@@ -95,6 +95,9 @@
   #editPop input { font-size: 14px; }
   #editPop small { display: block; margin: 4px; }
   .kindAsk { background: linear-gradient(120deg, #fff6e5, #f3efff); border: 1px solid #f0d9a8; border-radius: 16px; padding: 12px 14px; margin: 8px 0; }
+  .players { display: grid; gap: 8px; margin-top: 8px; }
+  .players > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .players audio { width: 100%; }
   .kindAsk small { display: block; margin: 2px 0 4px; }
   .kidsBox { background: linear-gradient(120deg, #f3efff, #eaf1ff); border: 1px solid #ddd6ff; border-radius: 18px; padding: 14px 16px; margin-bottom: 10px; }
   .kidsBox small { display: block; margin-top: 6px; }
@@ -130,7 +133,7 @@
 <body>
 <header class="hero">
   <div style="position:relative;z-index:1">
-    <span class="pill">Saint Score 0.35 · 무료 공개</span>
+    <span class="pill">Saint Score 0.36 · 무료 공개</span>
     <h1>소리를 악보로,<br>쉽게 치는 악보까지<small>허밍·피아노·노래를 악보와 MIDI로</small></h1>
     <p>부르거나 쳐서 녹음하면 AI가 음을 찾아 악보로 적고, 아이도 칠 수 있는 쉬운 악보로 바꿔 줍니다.</p>
   </div>
@@ -189,7 +192,6 @@
   <div id="vocalHint" hidden class="kindAsk"><b>노래(가요)인가요?</b>
     <small>반주에 가려 멜로디가 틀리기 쉬워요. 보컬만 뽑아서 분석하면 훨씬 정확해져요. 처음 한 번 약 210MB를 받고, 그래픽 가속이 없는 기기는 몇 분 걸릴 수 있어요. 음원은 기기 밖으로 나가지 않아요.</small>
     <div class="row"><button id="vocalGo">보컬만 뽑아서 다시 분석</button></div></div>
-  <p id="vocalBox" hidden><small>뽑아낸 보컬 듣기</small> <audio id="vocalAudio" controls></audio></p>
   <p id="monoHint" hidden><small>혼자 부른 노래나 허밍으로 보여요. AI는 배음과 숨소리를 별개의 음으로 잡기 쉬워서, 단선율 분석이 더 정확합니다.</small>
     <button id="reMono">단선율 분석으로 다시 하기</button></p>
   <div id="liveBox" hidden>
@@ -201,7 +203,10 @@
     <canvas id="live" aria-label="실시간 음높이 그래프"></canvas>
     <small>선이 초록색이면 반음 기준 ±20센트 안, 주황·빨강이면 많이 벗어난 음이에요. '원곡 조성'을 고르면 그 조의 계이름 줄이 표시됩니다.</small>
   </div>
-  <audio id="audio" controls></audio>
+  <div class="players">
+    <div><b id="audioLabel">올린 음원</b> <small id="audioSub"></small><audio id="audio" controls></audio></div>
+    <div id="vocalBox" hidden><b>뽑아낸 보컬</b> <small>반주를 지우고 목소리만 남긴 것 · 악보는 이 소리로 만들었어요</small><audio id="vocalAudio" controls></audio></div>
+  </div>
 </section>
 
 <!-- 2. 편곡 -->
@@ -382,7 +387,7 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
     if (best < 0) { // 임계값 이하가 없으면 전체 최솟값 (너무 높으면 무성음)
       let mv = Infinity;
       for (let t = minLag; t < maxLag; t++) if (d[t] < mv) { mv = d[t]; best = t; }
-      if (mv > 0.35) return null;
+      if (mv > 0.36) return null;
     }
     const a = d[best - 1], b = d[best], c = d[best + 1], den = a - 2 * b + c;
     const lag = best + (den > 0 ? Math.max(-0.5, Math.min(0.5, (a - c) / (2 * den))) : 0);
@@ -549,7 +554,7 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
     let out = [];
     for (let i = 0; i < notes.length; i++) {
       const n = notes[i], d = n.end - n.start, prev = notes[i - 1], next = notes[i + 1];
-      if (n.energy < 0.2 && d < 0.35 && n.c < 0.8) continue; // 숨소리처럼 아주 약하고 음높이도 불분명한 소리 (분명한 음은 작아도 남김)
+      if (n.energy < 0.2 && d < 0.36 && n.c < 0.8) continue; // 숨소리처럼 아주 약하고 음높이도 불분명한 소리 (분명한 음은 작아도 남김)
       if (d < 0.13) {
         const touchPrev = prev && n.start - prev.end < 0.05, touchNext = next && next.start - n.end < 0.05;
         // 이웃과 붙은 짧은 음 중 '미끄러지는 소리'(음높이가 흔들리거나 불분명, 아주 짧음)만 경과음으로 흡수.
@@ -569,7 +574,7 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
     out = out.filter((n, i) => {
       if (n.end - n.start >= 0.2) return true;
       const ref = ((out[i - 1]?.energy ?? n.energy) + (out[i + 1]?.energy ?? n.energy)) / 2;
-      return n.energy >= 0.35 * ref;
+      return n.energy >= 0.36 * ref;
     });
     return out;
   }
@@ -578,7 +583,7 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
   function legato(notes, maxGap = 0.25) {
     return notes.map((n, i) => {
       const next = notes[i + 1], gap = next ? next.start - n.end : Infinity;
-      const fill = gap > 0 && (gap <= 0.1 || (gap <= maxGap && gap < 0.35 * (n.end - n.start)));
+      const fill = gap > 0 && (gap <= 0.1 || (gap <= maxGap && gap < 0.36 * (n.end - n.start)));
       return fill ? { ...n, end: next.start } : { ...n };
     });
   }
@@ -720,7 +725,7 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
       const delta = res.length >= 3 ? median(res) : 0;
       for (let i = a + 1; i <= last; i++) {
         const u8 = (on[i] - on[a]) / (2 * sub) - delta, r8 = Math.round(u8);
-        let b = base + (Math.abs(u8 - r8) < 0.35 ? r8 / 2 : Math.round(u8 * 2) / 4); // 8분 자리에 가까우면 8분 (사람의 박자 흔들림)
+        let b = base + (Math.abs(u8 - r8) < 0.36 ? r8 / 2 : Math.round(u8 * 2) / 4); // 8분 자리에 가까우면 8분 (사람의 박자 흔들림)
         if (b <= B[i - 1]) b = B[i - 1] + 0.25; // 같은 자리에 두 음이 몰리면 다음 16분으로
         B[i] = b;
       }
@@ -857,7 +862,7 @@ const Arrange = (() => {
   function clean(notes) {
     return notes.filter(n => {
       if (n.end - n.start > 0.16 || !Number.isFinite(n.c) || n.c >= 0.5) return true;
-      const near = notes.filter(v => v !== n && Math.abs(v.start - n.start) < 0.35);
+      const near = notes.filter(v => v !== n && Math.abs(v.start - n.start) < 0.36);
       return !(near.length >= 2 && near.every(v => Math.abs(v.m - n.m) >= 12) && near.some(v => v.c > n.c + 0.15));
     });
   }
@@ -911,7 +916,7 @@ const Arrange = (() => {
     for (let i = 0; i < cand.length; i++) {
       const n = cand[i], p = out[out.length - 1], q = cand[i + 1];
       // 맨 위 성부가 잠깐 쉬는 틈에 드러난 안쪽 성부 음: 앞뒤 멜로디보다 5반음 넘게 낮고 짧으면 건너뜀
-      if (p && q && n.end - n.start < 0.35 && n.m < Math.min(p.m, q.m) - 5 && q.start - p.end < 0.6) continue;
+      if (p && q && n.end - n.start < 0.36 && n.m < Math.min(p.m, q.m) - 5 && q.start - p.end < 0.6) continue;
       if (p && n.start - p.start < 0.05) continue;
       const v = { ...n };
       if (p && p.end > v.start) p.end = v.start;
@@ -932,7 +937,7 @@ const Arrange = (() => {
   // 한 줄 선율에서 앞뒤 음보다 7반음 이상 튀는 짧은 음: 옥타브 착오면 옥타브 보정, 아니면 제거
   function fixJumps(notes) {
     const out = notes.map(n => ({ ...n }));
-    const short = n => n.end - n.start <= 0.35;
+    const short = n => n.end - n.start <= 0.36;
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < out.length; i++) {
         const n = out[i], p = out[i - 1], q = out[i + 1];
@@ -1143,6 +1148,7 @@ async function vocalSeparate(buf, id) {
   if (vocalURL) URL.revokeObjectURL(vocalURL);
   vocalURL = URL.createObjectURL(new Blob([wavOf(r.vocals)], { type: 'audio/wav' }));
   $('vocalAudio').src = vocalURL; $('vocalBox').hidden = false;
+  $('audioLabel').textContent = '원곡'; $('audioSub').textContent = '올린 파일 그대로 (노래 + 반주)';
   return r.vocals;
 }
 function wavOf(b) { // AudioBuffer(모노) → 16비트 WAV
@@ -1313,6 +1319,7 @@ function resetSource(label) {
   detectedTempo = null; timeOffset = 0; aiLine = false; beatMapData = null; trimNote = ''; autoMono = false; vocalMode = false;
   $('monoHint').hidden = true; $('vocalHint').hidden = true; $('vocalBox').hidden = true;
   $('vocalAudio').removeAttribute('src');
+  $('audioLabel').textContent = '올린 음원'; $('audioSub').textContent = '';
   if (vocalURL) { URL.revokeObjectURL(vocalURL); vocalURL = null; }
   cancelKindAsk();
   closePop();
@@ -1950,7 +1957,7 @@ function toMusicXML() {
   const grand = staves.length === 2, bpm = getBpm();
   let xml = '<?xml version="1.0" encoding="UTF-8"?>'
     + '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">'
-    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.35</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
+    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.36</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
   measures.forEach((staffPieces, i) => {
     xml += `<measure number="${i + 1}">`;
     if (i === 0) {
@@ -2046,7 +2053,7 @@ const Live = (() => {
     const ok = recent.filter(Number.isFinite);
     let sp = Number.isFinite(q) && ok.length >= 2 ? median(ok) : NaN;
     // 같은 음이 이어지는 동안은 살짝 부드럽게 (색 깜빡임 방지), 음이 바뀌면 바로 따라감
-    if (Number.isFinite(sp) && Number.isFinite(last) && Math.abs(sp - last) < 0.5) sp = last + (sp - last) * 0.35;
+    if (Number.isFinite(sp) && Number.isFinite(last) && Math.abs(sp - last) < 0.5) sp = last + (sp - last) * 0.36;
     hist.push({ t, p: sp, rms });
     while (hist.length && hist[0].t < t - WIN - 1) hist.shift();
     readout(sp, rms, t);
@@ -2105,7 +2112,7 @@ const Live = (() => {
       const a = hist[i - 1], b = hist[i];
       if (!Number.isFinite(a.p) || !Number.isFinite(b.p) || Math.abs(a.p - b.p) > 1.5 || b.t < now - WIN) continue;
       const dev = Math.abs(b.p - Math.round(b.p));
-      g.strokeStyle = dev <= 0.2 ? '#2f9e44' : dev <= 0.35 ? '#f08c00' : '#e8590c';
+      g.strokeStyle = dev <= 0.2 ? '#2f9e44' : dev <= 0.36 ? '#f08c00' : '#e8590c';
       g.beginPath(); g.moveTo(X(a.t), Y(a.p)); g.lineTo(X(b.t), Y(b.p)); g.stroke();
     }
     const cur = hist.length ? hist[hist.length - 1] : null;

@@ -7,7 +7,7 @@
 
 - 사이트: https://hippojg-coder.github.io/saint-score/
 - AI 채보: [Spotify Basic Pitch](https://github.com/spotify/basic-pitch-ts) (Apache-2.0, `vendor/BASIC-PITCH-LICENSE.txt`)
-- 보컬 분리(가요 모드): [Demucs v4 / htdemucs](https://github.com/facebookresearch/demucs) ONNX 모델과 [demucs-web](https://github.com/timcsy/demucs-web) (MIT, `vendor/demucs/DEMUCS-WEB-LICENSE.txt`), [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT, `vendor/ort/ORT-LICENSE.txt`). 브라우저 안(Web Worker)에서 돌아가며 음원은 밖으로 나가지 않음. 모델은 GitHub 파일 크기 제한(100MB) 때문에 `htdemucs.onnx.part1/2`로 나눠 두고, 처음 받은 뒤 브라우저 캐시에 보관.
+- 보컬 분리(가요 모드): [Demucs v4 / htdemucs](https://github.com/facebookresearch/demucs) ONNX 모델과 [demucs-web](https://github.com/timcsy/demucs-web) (MIT, `vendor/demucs/DEMUCS-WEB-LICENSE.txt`), [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT, `vendor/ort/ORT-LICENSE.txt`). 브라우저 안(Web Worker)에서 돌아가며 음원은 밖으로 나가지 않음. 모델(약 180MB)은 Hugging Face(timcsy/demucs-web-onnx, 커밋 고정·SHA-256 확인)에서 받아 GitHub Pages 전송량을 아끼고, 처음 받은 뒤 브라우저 캐시에 보관. Hugging Face가 안 될 때만 예비 사본 `vendor/demucs/htdemucs.onnx.part1/2`(GitHub 파일 크기 제한 때문에 두 조각)를 씀.
 
 ## 엔진 회귀시험
 
