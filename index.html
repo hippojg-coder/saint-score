@@ -15,7 +15,7 @@
 <meta name="theme-color" content="#6d5dfc">
 <meta name="author" content="김론론">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23203d75'/%3E%3Cellipse cx='26' cy='44' rx='10' ry='7' transform='rotate(-20 26 44)' fill='white'/%3E%3Cpath d='M35 42V12l12 6' stroke='white' stroke-width='4' fill='none'/%3E%3C/svg%3E">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="stylesheet" href="vendor/fonts/pretendard.css">
 <style>@font-face { font-family: 'Noto Music'; font-style: normal; font-weight: 400; font-display: swap; src: url(vendor/fonts/noto-music-music-400-normal.woff2) format('woff2'); unicode-range: U+25CC, U+2669-266F, U+1D000-1D0F5, U+1D100-1D245; }</style>
 <style>
@@ -130,7 +130,7 @@
 <body>
 <header class="hero">
   <div style="position:relative;z-index:1">
-    <span class="pill">Saint Score 0.34 · 무료 공개</span>
+    <span class="pill">Saint Score 0.35 · 무료 공개</span>
     <h1>소리를 악보로,<br>쉽게 치는 악보까지<small>허밍·피아노·노래를 악보와 MIDI로</small></h1>
     <p>부르거나 쳐서 녹음하면 AI가 음을 찾아 악보로 적고, 아이도 칠 수 있는 쉬운 악보로 바꿔 줍니다.</p>
   </div>
@@ -170,11 +170,12 @@
         <option value="auto" selected>자동 · 소리를 듣고 알아서 고름 (권장)</option>
         <option value="mono">단선율 · 허밍 / 노래 / 한 손 연주</option>
         <option value="ai">AI · 피아노 양손 / 반주 있는 곡 / 여러 악기</option>
+        <option value="vocal">가요 · 노래에서 보컬만 뽑아 멜로디 만들기</option>
       </select>
     </label>
     <label><input type="checkbox" id="correct" checked> 음정 보정 (단선율: 조성·음정 쏠림 반영)</label>
   </div>
-  <p><small>'자동'은 음원을 듣고 한 줄 소리(허밍·노래·한 손 연주)면 단선율로, 여러 음이 겹친 소리(피아노 양손·반주 있는 곡)면 AI로 분석해요. 애매하면 어느 쪽인지 여쭤봐요. AI는 보컬과 반주를 함께 검출하며, 보컬만 따로 분리하지는 않습니다. 모델을 처음 불러올 때는 인터넷 연결이 필요합니다.
+  <p><small>'자동'은 음원을 듣고 한 줄 소리(허밍·노래·한 손 연주)면 단선율로, 여러 음이 겹친 소리(피아노 양손·반주 있는 곡)면 AI로 분석해요. 애매하면 어느 쪽인지 여쭤봐요. 가요처럼 노래와 반주가 함께 있는 곡은 '가요'를 고르면 보컬만 뽑아서 멜로디를 만들어요(처음 한 번 약 210MB를 받고, 음원은 기기 밖으로 나가지 않아요). 모델을 처음 불러올 때는 인터넷 연결이 필요합니다.
     <a href="https://basicpitch.spotify.com/" target="_blank" rel="noopener">외부 AI로 변환한 뒤 MIDI 가져오기</a>도 가능합니다.</small></p>
   <p id="source"></p>
   <p id="status">음원을 선택하거나 녹음하세요.</p>
@@ -185,6 +186,10 @@
       <button id="kindAi" class="ghost">여러 음이 겹친 소리 · 피아노 양손, 반주 있는 곡</button>
     </div>
   </div>
+  <div id="vocalHint" hidden class="kindAsk"><b>노래(가요)인가요?</b>
+    <small>반주에 가려 멜로디가 틀리기 쉬워요. 보컬만 뽑아서 분석하면 훨씬 정확해져요. 처음 한 번 약 210MB를 받고, 그래픽 가속이 없는 기기는 몇 분 걸릴 수 있어요. 음원은 기기 밖으로 나가지 않아요.</small>
+    <div class="row"><button id="vocalGo">보컬만 뽑아서 다시 분석</button></div></div>
+  <p id="vocalBox" hidden><small>뽑아낸 보컬 듣기</small> <audio id="vocalAudio" controls></audio></p>
   <p id="monoHint" hidden><small>혼자 부른 노래나 허밍으로 보여요. AI는 배음과 숨소리를 별개의 음으로 잡기 쉬워서, 단선율 분석이 더 정확합니다.</small>
     <button id="reMono">단선율 분석으로 다시 하기</button></p>
   <div id="liveBox" hidden>
@@ -324,6 +329,7 @@
  * ===================================================================== */
 const BP_MODULE_URL = new URL('vendor/basic-pitch.mjs', location.href).href;
 const BP_MODEL_URL = new URL('vendor/basic-pitch-model/model.json', location.href).href;
+const SEP_MODULE_URL = new URL('vendor/demucs/separate.mjs', location.href).href;
 const MAX_SEC = 180;            // 이보다 긴 음원은 앞부분만 분석 (휴대폰 메모리 보호)
 const MAX_BYTES = 80 * 1024 * 1024;
 const UNSURE = 0.4; // 부른 높이가 적은 음에서 이만큼(반음) 넘게 떨어지면 '확인 필요'
@@ -714,7 +720,7 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
       const delta = res.length >= 3 ? median(res) : 0;
       for (let i = a + 1; i <= last; i++) {
         const u8 = (on[i] - on[a]) / (2 * sub) - delta, r8 = Math.round(u8);
-        let b = base + (Math.abs(u8 - r8) < 0.34 ? r8 / 2 : Math.round(u8 * 2) / 4); // 8분 자리에 가까우면 8분 (사람의 박자 흔들림)
+        let b = base + (Math.abs(u8 - r8) < 0.35 ? r8 / 2 : Math.round(u8 * 2) / 4); // 8분 자리에 가까우면 8분 (사람의 박자 흔들림)
         if (b <= B[i - 1]) b = B[i - 1] + 0.25; // 같은 자리에 두 음이 몰리면 다음 16분으로
         B[i] = b;
       }
@@ -1125,6 +1131,29 @@ async function aiTranscribe(buf, id) {
     .sort((a, b) => a.start - b.start || a.m - b.m);
 }
 
+// 노래(보컬+반주)에서 보컬만 뽑기: 브라우저 안에서 Demucs 실행
+let vocalURL = null, vocalShare = 0;
+async function vocalSeparate(buf, id) {
+  const status = t => { if (id !== generation) throw Error('분석 취소'); setStatus(t); };
+  status('보컬 분리 모듈 불러오는 중…');
+  const { separateVocals } = await import(SEP_MODULE_URL);
+  const r = await separateVocals(buf, { status, cancelled: () => id !== generation });
+  if (id !== generation) throw Error('분석 취소');
+  vocalShare = r.share;
+  if (vocalURL) URL.revokeObjectURL(vocalURL);
+  vocalURL = URL.createObjectURL(new Blob([wavOf(r.vocals)], { type: 'audio/wav' }));
+  $('vocalAudio').src = vocalURL; $('vocalBox').hidden = false;
+  return r.vocals;
+}
+function wavOf(b) { // AudioBuffer(모노) → 16비트 WAV
+  const x = b.getChannelData(0), n = x.length, v = new DataView(new ArrayBuffer(44 + n * 2));
+  const w = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, b.sampleRate, true); v.setUint32(28, b.sampleRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x[i])) * 32767, true);
+  return v.buffer;
+}
+
 async function monoTranscribe(buf, id) {
   const rate = 16000;
   const off = new OfflineAudioContext(1, Math.ceil(buf.duration * rate), rate);
@@ -1221,19 +1250,26 @@ async function analyze(buf, id = generation, forced = null) {
   const mode = forced || (sel === 'auto' ? await decideEngine(buf, id) : sel);
   if (!mode || id !== generation) return;
   let result;
+  $('vocalHint').hidden = true;
   try {
-    result = mode === 'ai' ? await aiTranscribe(buf, id) : await monoTranscribe(buf, id);
+    if (mode === 'vocal') { // 보컬만 뽑은 뒤 AI로 채보 (분리된 보컬에서는 단선율 추적보다 AI가 옥타브를 덜 틀림)
+      const vb = await vocalSeparate(buf, id);
+      if (vocalShare < 0.01) { if (id === generation) setStatus('보컬이 거의 없는 음원이에요. 반주곡·연주곡이면 분석 방식을 \'AI\'로 골라 주세요.'); return; }
+      result = await aiTranscribe(vb, id);
+    } else result = mode === 'ai' ? await aiTranscribe(buf, id) : await monoTranscribe(buf, id);
   } catch (e) {
-    if (id === generation) setStatus((mode === 'ai' ? 'AI 분석 실패: ' : '음원 분석 실패: ') + e.message);
+    if (id === generation && e.message !== '분석 취소') setStatus((mode === 'vocal' ? '보컬 분리 실패: ' : mode === 'ai' ? 'AI 분석 실패: ' : '음원 분석 실패: ') + e.message);
     return;
   }
   if (id !== generation || !result) return;
   edits.clear(); deleted.clear(); // 재분석하면 음표가 달라지므로 수정 내역 초기화
-  if (mode === 'ai') {
+  vocalMode = mode === 'vocal';
+  if (vocalMode) kindMsg = ' · 보컬만 뽑아서 분석함';
+  if (mode === 'ai' || mode === 'vocal') {
     assignIds(result, 'a');
     sourceKind = 'ai'; aiRaw = result; monoRaw = null;
     setupAi();
-    if (aiLine && sel !== 'ai') { // 혼자 부른 소리: AI는 배음을 따로 잡으므로 단선율로 다시 (사용자가 AI를 직접 고른 경우 제외)
+    if (aiLine && sel !== 'ai' && !vocalMode) { // 혼자 부른 소리: AI는 배음을 따로 잡으므로 단선율로 다시 (사용자가 AI를 직접 고른 경우 제외)
       autoMono = true;
       return analyze(buf, id, 'mono');
     }
@@ -1248,13 +1284,14 @@ async function analyze(buf, id = generation, forced = null) {
   showResultStatus();
 }
 
-let trimNote = '', autoMono = false;
+let trimNote = '', autoMono = false, vocalMode = false;
 function showResultStatus() {
   const tempoMsg = detectedTempo && $('autoTempo').checked ? ` · 템포 ${beatMapData ? '약 ' : ''}${detectedTempo.bpm} BPM 자동 추정${beatMapData ? ' (빨라지고 느려지는 것 따라감)' : ''}` : '';
   setStatus((aiRaw ? `${aiRaw.length}개 AI 검출 → ${notes.length}개 정리`
     : original.length ? `${original.length}개 음표 검출` : '음표 검출 실패 · 녹음 음량과 분석 엔진을 확인하세요') + tempoMsg + trimNote
     + (autoMono && sourceKind === 'mono' ? ' · AI로 들어 보니 한 줄 소리라 단선율로 다시 분석함' : kindMsg));
-  $('monoHint').hidden = !(sourceKind === 'ai' && aiLine);
+  $('monoHint').hidden = !(sourceKind === 'ai' && aiLine && !vocalMode);
+  $('vocalHint').hidden = !(sourceKind === 'ai' && !aiLine && !vocalMode && $('mode').value === 'auto');
 }
 
 // 긴 음원은 앞 MAX_SEC초만 남김
@@ -1273,8 +1310,10 @@ function reanalyze() { if (lastBuffer) { generation++; analyze(lastBuffer, gener
 function resetSource(label) {
   generation++;
   aiRaw = null; monoRaw = null; lastBuffer = null; original = []; notes = []; sourceKind = null;
-  detectedTempo = null; timeOffset = 0; aiLine = false; beatMapData = null; trimNote = ''; autoMono = false;
-  $('monoHint').hidden = true;
+  detectedTempo = null; timeOffset = 0; aiLine = false; beatMapData = null; trimNote = ''; autoMono = false; vocalMode = false;
+  $('monoHint').hidden = true; $('vocalHint').hidden = true; $('vocalBox').hidden = true;
+  $('vocalAudio').removeAttribute('src');
+  if (vocalURL) { URL.revokeObjectURL(vocalURL); vocalURL = null; }
   cancelKindAsk();
   closePop();
   edits.clear(); deleted.clear();
@@ -1911,7 +1950,7 @@ function toMusicXML() {
   const grand = staves.length === 2, bpm = getBpm();
   let xml = '<?xml version="1.0" encoding="UTF-8"?>'
     + '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">'
-    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.34</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
+    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.35</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
   measures.forEach((staffPieces, i) => {
     xml += `<measure number="${i + 1}">`;
     if (i === 0) {
@@ -2231,6 +2270,7 @@ $('mode').onchange = () => { cancelKindAsk(); reanalyze(); };
 $('kindMono').onclick = () => kindResolve && kindResolve('mono');
 $('kindAi').onclick = () => kindResolve && kindResolve('ai');
 $('reMono').onclick = () => { $('mode').value = 'mono'; reanalyze(); };
+$('vocalGo').onclick = () => { if (lastBuffer) { generation++; analyze(lastBuffer, generation, 'vocal'); } };
 $('correct').onchange = applyLevel;
 $('autoTempo').onchange = () => { applyTempo(); render(); };
 $('merge').onchange = () => {
