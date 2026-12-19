@@ -120,6 +120,14 @@ for (const [name, dur, n, beats] of [['박자 지도: 16분음표 16개 = 4박',
   const mel = Arrange.fixJumps(Arrange.transform(raw, { level: 'beginner1', filter: true, line: false }));
   const leaps = mel.slice(1).map((n, i) => Math.abs(n.m - mel[i].m)), big = leaps.filter(l => l >= 7).length / leaps.length;
   const overlap = mel.slice(1).filter((n, i) => n.start < mel[i].end - 0.01).length;
+
+  // 초급(대표 멜로디)·중급에도 튀는 짧은 음 거르기: 앞뒤 음보다 7반음 넘게 같은 방향으로 튀는 0.35초 이하 음 (더 긴 음은 실제 도약일 수 있어 남김)
+  for (const level of ['beginner1', 'intermediate']) {
+    const lv = Arrange.transform(raw, { level, filter: true, line: false }).filter(n => level === 'beginner1' || true);
+    const lead = level === 'beginner1' ? lv : Arrange.transform(raw, { level: 'beginner1', filter: true, line: false });
+    const spikes = lead.filter((n, i) => i && i < lead.length - 1 && n.end - n.start <= 0.35 && Math.abs(n.m - lead[i - 1].m) >= 7 && Math.abs(n.m - lead[i + 1].m) >= 7 && Math.sign(n.m - lead[i - 1].m) === Math.sign(n.m - lead[i + 1].m)).length;
+    check(`피아노 곡 ${level === 'beginner1' ? '초급' : '중급'}: 튀는 짧은 음 없음`, spikes === 0, `튀는 음 ${spikes}개, 전체 ${lv.length}음`);
+  }
   const perSec = mel.length / 169;
   check('피아노 곡 멜로디: 큰 도약 20% 미만, 겹침 없음, 초당 1.5~3음', big < 0.2 && overlap === 0 && perSec > 1.5 && perSec < 3, `${mel.length}음, 7반음 이상 도약 ${(big * 100).toFixed(0)}%, 겹침 ${overlap}, 초당 ${perSec.toFixed(2)}음`);
   // 앱과 같은 방식: 여러 성부 음원은 전체 음으로 고정 템포를 잡고 그 격자에 맞춤 → 8분 격자에서 멜로디 음이 같은 칸에 몰리는 비율
