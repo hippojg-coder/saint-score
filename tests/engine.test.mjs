@@ -64,6 +64,19 @@ const cases = [
 ];
 for (const [name, x, f] of cases) { const r = await run(x); const [ok, d] = f(r); check(name, ok, d); }
 
+// 자동 엔진 선택: 한 줄 소리는 단선율, 양손 피아노(멜로디 + 분산화음 반주)는 AI
+{
+  const piano = (parts, T) => { const x = new Float32Array(SR * T); for (const [m, s0, d, a] of parts) { let ph = 0; for (let i = 0; i < d * SR; i++) { const t = i / SR, f = 440 * 2 ** ((m - 69) / 12); ph += 2 * Math.PI * f / SR; const env = Math.exp(-t * 3) * Math.min(1, i / 60) * Math.min(1, (d * SR - i) / 200); x[Math.floor(s0 * SR) + i] += a * env * (Math.sin(ph) + 0.4 * Math.sin(2 * ph) + 0.2 * Math.sin(3 * ph) + 0.1 * Math.sin(4 * ph)); } } return x; };
+  const mel = [76, 74, 72, 74, 76, 76, 76, 74, 74, 74, 76, 79, 79, 76, 74, 72, 74, 76, 76, 76, 76, 74, 74, 76, 74, 72], parts = [];
+  mel.forEach((m, i) => parts.push([m, 0.3 + i * 0.5, 0.475, 0.3]));
+  for (let i = 0; i < mel.length * 2; i++) { const ch = [[48, 55, 52, 55], [43, 50, 47, 50], [45, 52, 48, 52], [41, 48, 45, 48]][Math.floor(i / 8) % 4]; parts.push([ch[i % 4], 0.3 + i * 0.25, 0.4, 0.2]); }
+  const cases2 = [['목소리 멜로디', synth(seq(C_MAJ, 0.4)), 'mono'], ['16분 음계 목소리', synth(seq([...C_MAJ, ...C_MAJ], 0.125)), 'mono'], ['비브라토 노래', synth(seq([60, 64, 67, 65, 64, 62, 60], 0.9, { vib: 0.5 })), 'mono'],
+    ['피아노 한 손 멜로디', synth(seq([67, 67, 69, 69, 67, 67, 64, 67, 67, 64, 64, 62], 0.45), { kind: 'piano' }), 'mono'], ['양손 피아노 (멜로디 + 분산화음)', piano(parts, 15), 'ai']];
+  const bad = [];
+  for (const [name, x, want] of cases2) { const f = Hum.polyFeatures(await Hum.track(x, SR, {})); if (f.kind !== want) bad.push(`${name}: ${f.kind} (뚜렷 ${(f.clear * 100).toFixed(0)}%, 튐 ${(f.jumps * 100).toFixed(1)}%)`); }
+  check('자동 엔진 선택 5가지 (한 줄 4 → 단선율, 양손 피아노 → AI)', bad.length === 0, bad.join(', ') || '5/5');
+}
+
 // 비브라토 전수 점검: 음높이 3 × 폭 4 × 빠르기 3 × 음량 떨림 2 = 72가지, 모두 한 음이어야 함
 {
   const bad = [];

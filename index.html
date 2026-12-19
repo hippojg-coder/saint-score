@@ -94,6 +94,8 @@
   #editPop button { padding: 7px 10px; margin: 2px; font-size: 14px; }
   #editPop input { font-size: 14px; }
   #editPop small { display: block; margin: 4px; }
+  .kindAsk { background: linear-gradient(120deg, #fff6e5, #f3efff); border: 1px solid #f0d9a8; border-radius: 16px; padding: 12px 14px; margin: 8px 0; }
+  .kindAsk small { display: block; margin: 2px 0 4px; }
   .kidsBox { background: linear-gradient(120deg, #f3efff, #eaf1ff); border: 1px solid #ddd6ff; border-radius: 18px; padding: 14px 16px; margin-bottom: 10px; }
   .kidsBox small { display: block; margin-top: 6px; }
   .kidsMain { font-weight: 800; font-size: 18px; color: #4b3fd0; }
@@ -128,7 +130,7 @@
 <body>
 <header class="hero">
   <div style="position:relative;z-index:1">
-    <span class="pill">Saint Score 0.31 · 무료 공개</span>
+    <span class="pill">Saint Score 0.32 · 무료 공개</span>
     <h1>소리를 악보로,<br>쉽게 치는 악보까지<small>허밍·피아노·노래를 악보와 MIDI로</small></h1>
     <p>부르거나 쳐서 녹음하면 AI가 음을 찾아 악보로 적고, 아이도 칠 수 있는 쉬운 악보로 바꿔 줍니다.</p>
   </div>
@@ -165,16 +167,24 @@
   <div class="row">
     <label>분석 엔진
       <select id="mode">
-        <option value="mono" selected>단선율 · 허밍 / 노래 / 한 손 연주 (권장)</option>
-        <option value="ai">AI · 반주 있는 원곡 / 여러 악기</option>
+        <option value="auto" selected>자동 · 소리를 듣고 알아서 고름 (권장)</option>
+        <option value="mono">단선율 · 허밍 / 노래 / 한 손 연주</option>
+        <option value="ai">AI · 피아노 양손 / 반주 있는 곡 / 여러 악기</option>
       </select>
     </label>
     <label><input type="checkbox" id="correct" checked> 음정 보정 (단선율: 조성·음정 쏠림 반영)</label>
   </div>
-  <p><small>허밍·혼자 부른 노래·한 손 연주는 단선율이, 반주가 있는 원곡은 AI가 더 잘 맞습니다. AI로 분석했는데 혼자 부른 소리로 보이면 자동으로 단선율로 다시 분석해요. AI는 보컬과 반주를 함께 검출하며, 보컬만 따로 분리하지는 않습니다. 모델을 처음 불러올 때는 인터넷 연결이 필요합니다.
+  <p><small>'자동'은 음원을 듣고 한 줄 소리(허밍·노래·한 손 연주)면 단선율로, 여러 음이 겹친 소리(피아노 양손·반주 있는 곡)면 AI로 분석해요. 애매하면 어느 쪽인지 여쭤봐요. AI는 보컬과 반주를 함께 검출하며, 보컬만 따로 분리하지는 않습니다. 모델을 처음 불러올 때는 인터넷 연결이 필요합니다.
     <a href="https://basicpitch.spotify.com/" target="_blank" rel="noopener">외부 AI로 변환한 뒤 MIDI 가져오기</a>도 가능합니다.</small></p>
   <p id="source"></p>
   <p id="status">음원을 선택하거나 녹음하세요.</p>
+  <div id="kindAsk" hidden class="kindAsk" role="group" aria-label="음원 종류 고르기">
+    <b>이 음원은 어떤 소리인가요?</b> <small>자동으로 판단하기 애매해서 여쭤봐요.</small>
+    <div class="row">
+      <button id="kindMono">한 줄 소리 · 허밍, 노래, 한 손 연주</button>
+      <button id="kindAi" class="ghost">여러 음이 겹친 소리 · 피아노 양손, 반주 있는 곡</button>
+    </div>
+  </div>
   <p id="monoHint" hidden><small>혼자 부른 노래나 허밍으로 보여요. AI는 배음과 숨소리를 별개의 음으로 잡기 쉬워서, 단선율 분석이 더 정확합니다.</small>
     <button id="reMono">단선율 분석으로 다시 하기</button></p>
   <div id="liveBox" hidden>
@@ -729,7 +739,22 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
     return { notes, tempo: tempo(notes) };
   }
 
-  const api = { _snapWith: snapWith, yin, beatMap, warp, track, segment, prune, legato, snap, tempo, transcribe };
+  // 한 줄 소리인지 여러 음이 겹친 소리인지 가늠하는 특징 (음원 앞부분의 음높이 추적 결과로)
+  //  clear: 소리가 큰 구간 중 음높이가 뚜렷하게 잡힌 비율, jumps: 이어진 음높이가 0.01초 만에 1.5반음 넘게 튀는 비율
+  //  한 줄 소리는 음높이가 뚜렷하고 거의 튀지 않음. 양손 피아노·반주 있는 곡은 이 음 저 음으로 자주 튐
+  function polyFeatures(tr) {
+    let loud = 0, clear = 0, jumps = 0, vp = 0;
+    for (let i = 0; i < tr.P.length; i++) { if (tr.R[i] < 0.15 * tr.rmsRef) continue; loud++; if (!isNaN(tr.P[i]) && tr.C[i] >= 0.85) clear++; }
+    for (let i = 1; i < tr.P.length; i++) { if (isNaN(tr.P[i]) || isNaN(tr.P[i - 1])) continue; vp++; if (Math.abs(tr.P[i] - tr.P[i - 1]) > 1.5) jumps++; }
+    const f = { clear: loud ? clear / loud : 0, jumps: vp ? jumps / vp : 0 };
+    // 겹친 소리를 한 줄로 잘못 보면 바로잡을 길이 없고, 반대는 AI 뒤 자동으로 단선율로 돌아옴 → 애매하면 AI 쪽으로
+    // 음높이가 90% 넘게 뚜렷하면 한 음만 울리는 것(빠른 음이 많아 '튐'이 잦아도) — 양손 피아노는 30~70%
+    f.kind = f.clear >= 0.9 || (f.clear >= 0.6 && f.jumps < 0.02) ? 'mono'
+      : f.clear < 0.85 && (f.jumps >= 0.025 || (f.clear < 0.55 && f.jumps >= 0.02)) ? 'ai' : 'ask';
+    return f;
+  }
+
+  const api = { _snapWith: snapWith, polyFeatures, yin, beatMap, warp, track, segment, prune, legato, snap, tempo, transcribe };
   root.Hum = api;
 })(globalThis);
 
@@ -1143,13 +1168,39 @@ function mergeNotes(input, gap) {
   return out.sort((a, b) => a.start - b.start || a.m - b.m);
 }
 
-async function analyze(buf, id = generation) {
+// 음원 앞부분(최대 30초)의 음높이 추적으로 한 줄 소리인지 겹친 소리인지 판단. 애매하면 사용자에게 물어봄
+let kindMsg = '', kindResolve = null;
+async function decideEngine(buf, id) {
+  setStatus('어떤 소리인지 듣는 중…');
+  const rate = 16000, len = Math.min(buf.duration, 30);
+  const off = new OfflineAudioContext(1, Math.ceil(len * rate), rate);
+  const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+  const x = (await off.startRendering()).getChannelData(0);
+  const tr = await Hum.track(x, rate, {});
+  if (id !== generation || !tr) return null;
+  const f = Hum.polyFeatures(tr);
+  if (f.kind === 'mono') { kindMsg = ' · 한 줄 소리로 판단해 단선율로 분석함'; return 'mono'; }
+  if (f.kind === 'ai') { kindMsg = ' · 여러 음이 겹친 소리로 판단해 AI로 분석함'; return 'ai'; }
+  setStatus('어떤 소리인지 골라 주세요.');
+  $('kindAsk').hidden = false;
+  const pick = await new Promise(r => { kindResolve = r; });
+  $('kindAsk').hidden = true; kindResolve = null;
+  if (id !== generation || !pick) return null;
+  kindMsg = pick === 'ai' ? ' · 여러 음이 겹친 소리(직접 고름)로 AI 분석' : ' · 한 줄 소리(직접 고름)로 단선율 분석';
+  return pick;
+}
+function cancelKindAsk() { $('kindAsk').hidden = true; if (kindResolve) { const r = kindResolve; kindResolve = null; r(null); } }
+
+async function analyze(buf, id = generation, forced = null) {
   if (id !== generation) return;
   lastBuffer = buf;
   setStatus('분석 중…');
   await new Promise(r => setTimeout(r, 30));
   if (id !== generation) return;
-  const mode = $('mode').value;
+  const sel = $('mode').value;
+  if (!forced) kindMsg = '';
+  const mode = forced || (sel === 'auto' ? await decideEngine(buf, id) : sel);
+  if (!mode || id !== generation) return;
   let result;
   try {
     result = mode === 'ai' ? await aiTranscribe(buf, id) : await monoTranscribe(buf, id);
@@ -1163,10 +1214,9 @@ async function analyze(buf, id = generation) {
     assignIds(result, 'a');
     sourceKind = 'ai'; aiRaw = result; monoRaw = null;
     setupAi();
-    if (aiLine && !userPickedAi) { // 혼자 부른 소리: AI는 배음을 따로 잡으므로 단선율로 다시
-      $('mode').value = 'mono';
+    if (aiLine && sel !== 'ai') { // 혼자 부른 소리: AI는 배음을 따로 잡으므로 단선율로 다시 (사용자가 AI를 직접 고른 경우 제외)
       autoMono = true;
-      return analyze(buf, id);
+      return analyze(buf, id, 'mono');
     }
   } else {
     assignIds(result.notes, 'n');
@@ -1184,7 +1234,7 @@ function showResultStatus() {
   const tempoMsg = detectedTempo && $('autoTempo').checked ? ` · 템포 ${beatMapData ? '약 ' : ''}${detectedTempo.bpm} BPM 자동 추정${beatMapData ? ' (빨라지고 느려지는 것 따라감)' : ''}` : '';
   setStatus((aiRaw ? `${aiRaw.length}개 AI 검출 → ${notes.length}개 정리`
     : original.length ? `${original.length}개 음표 검출` : '음표 검출 실패 · 녹음 음량과 분석 엔진을 확인하세요') + tempoMsg + trimNote
-    + (autoMono && sourceKind === 'mono' ? ' · 혼자 부른 소리라 단선율 분석으로 자동 전환함' : ''));
+    + (autoMono && sourceKind === 'mono' ? ' · AI로 들어 보니 한 줄 소리라 단선율로 다시 분석함' : kindMsg));
   $('monoHint').hidden = !(sourceKind === 'ai' && aiLine);
 }
 
@@ -1206,6 +1256,7 @@ function resetSource(label) {
   aiRaw = null; monoRaw = null; lastBuffer = null; original = []; notes = []; sourceKind = null;
   detectedTempo = null; timeOffset = 0; aiLine = false; beatMapData = null; trimNote = ''; autoMono = false;
   $('monoHint').hidden = true;
+  cancelKindAsk();
   closePop();
   edits.clear(); deleted.clear();
   stopPlayback();
@@ -1840,7 +1891,7 @@ function toMusicXML() {
   const grand = staves.length === 2, bpm = getBpm();
   let xml = '<?xml version="1.0" encoding="UTF-8"?>'
     + '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">'
-    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.31</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
+    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.32</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
   measures.forEach((staffPieces, i) => {
     xml += `<measure number="${i + 1}">`;
     if (i === 0) {
@@ -2156,8 +2207,9 @@ $('demo').onclick = () => {
   analyze(b, id);
 };
 
-let userPickedAi = false; // 사용자가 직접 AI를 고르면 자동 전환하지 않음
-$('mode').onchange = () => { userPickedAi = $('mode').value === 'ai'; reanalyze(); };
+$('mode').onchange = () => { cancelKindAsk(); reanalyze(); };
+$('kindMono').onclick = () => kindResolve && kindResolve('mono');
+$('kindAi').onclick = () => kindResolve && kindResolve('ai');
 $('reMono').onclick = () => { $('mode').value = 'mono'; reanalyze(); };
 $('correct').onchange = applyLevel;
 $('autoTempo').onchange = () => { applyTempo(); render(); };
