@@ -128,7 +128,7 @@
 <body>
 <header class="hero">
   <div style="position:relative;z-index:1">
-    <span class="pill">Saint Score 0.23 · 무료 공개</span>
+    <span class="pill">Saint Score 0.24 · 무료 공개</span>
     <h1>소리를 악보로,<br>쉽게 치는 악보까지<small>허밍·피아노·노래를 악보와 MIDI로</small></h1>
     <p>부르거나 쳐서 녹음하면 AI가 음을 찾아 악보로 적고, 아이도 칠 수 있는 쉬운 악보로 바꿔 줍니다.</p>
   </div>
@@ -222,7 +222,7 @@
     <label>조옮김 <input id="transpose" type="number" min="-12" max="12" value="0" style="width:60px"> 반음</label>
     <label>음역
       <select id="oct">
-        <option value="auto" selected>자동</option>
+        <option value="auto" selected>자동 (어린이 모드는 오른손 음역)</option>
         <option value="0">실제 음역</option>
         <option value="12">+1옥타브</option>
         <option value="24">+2옥타브</option>
@@ -242,7 +242,7 @@
     <label><input type="checkbox" id="autoTempo" checked> 템포·첫 박 자동</label>
     <label>박자 <select id="meter"><option value="4">4/4</option><option value="3">3/4</option><option value="2">2/4</option></select></label>
     <label>최소 음표
-      <select id="grid"><option value="2" selected>8분음표</option><option value="4">16분음표</option></select>
+      <select id="grid"><option value="auto" selected>자동</option><option value="2">8분음표</option><option value="4">16분음표</option></select>
     </label>
     <label>보표
       <select id="staff">
@@ -400,12 +400,60 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
       const nb = []; for (let j = k - 2; j <= k + 2; j++) if (!isNaN(Q[j])) nb.push(Q[j]);
       F[k] = median(nb);
     }
-    return { P: F, C, R, Rs, hop: hopSec, rmsRef };
+    // ----- 비브라토 판별 -----
+    // 비브라토 = 일정한 중심 높이 둘레를 초당 3~10번 규칙적으로 오르내림 (사인파 모양).
+    // 실제 음 변화 = 새 높이로 옮겨 가서 머묾. 빠른 꾸밈음(도레도레)은 음마다 평평한 구간이 있어 비브라토가 아님.
+    const MA = (arr, k, h) => { let s = 0, c = 0; for (let j = k - h; j <= k + h; j++) { const v = arr[j]; if (v !== undefined && !isNaN(v)) { s += v; c++; } } return c ? s / c : NaN; };
+    const M = new Float64Array(n).fill(NaN);
+    for (let k = 0; k < n; k++) if (!isNaN(F[k])) M[k] = MA(F, k, 12);
+    const V = Float64Array.from(F), vib = new Uint8Array(n);
+    const osc = (sig, base, k, th) => { // 창(±0.2초) 안의 부호 바뀜 횟수·진폭·평평한 비율
+      let cross = 0, prev = 0, amp = 0, cnt = 0, flat = 0;
+      for (let j = k - 20; j <= k + 20; j++) { const r = sig[j] - base[j]; if (!(Math.abs(r) >= 0)) continue; cnt++; amp = Math.max(amp, Math.abs(r)); const sg = r > th ? 1 : r < -th ? -1 : 0; if (sg && prev && sg !== prev) cross++; if (sg) prev = sg; }
+      let hi = 0, lo = 0; // 위·아래 극단에 머문 비율 (사인파는 양쪽이 비슷, '평평+짧은 골'은 한쪽만)
+      for (let j = k - 19; j <= k + 20; j++) { const r = sig[j] - base[j]; if (!(Math.abs(r) >= 0)) continue; if (Math.abs(sig[j] - sig[j - 1]) < 0.06 && Math.abs(r) > 0.5 * amp) flat++; if (r > 0.4 * amp) hi++; if (r < -0.4 * amp) lo++; }
+      return { cross, amp, cnt, flat: cnt ? flat / cnt : 1, sym: cnt ? Math.min(hi, lo) / cnt : 0 };
+    };
+    for (let k = 0; k < n; k++) {
+      if (isNaN(F[k])) continue;
+      const o = osc(F, M, k, 0.08), left = MA(F, k - 10, 10), right = MA(F, k + 10, 10);
+      // 중심 높이(이동평균)가 ±0.2초 동안 거의 그대로여야 비브라토 (음계를 오르내리는 빠른 음은 중심이 움직임)
+      let mlo = Infinity, mhi = -Infinity; for (let j = k - 20; j <= k + 20; j++) if (j >= 0 && j < n && !isNaN(M[j])) { mlo = Math.min(mlo, M[j]); mhi = Math.max(mhi, M[j]); }
+      if (o.cnt >= 30 && o.cross >= 3 && o.cross <= 10 && o.amp > 0.12 && o.amp < 1.8 && o.flat < 0.45 && mhi - mlo < 0.6 && Math.abs(left - right) < 0.6) { vib[k] = 1; V[k] = M[k]; }
+    }
+    // 소리의 맨 앞·맨 끝 0.2초는 창이 모자라 판별이 안 됨 → 같은 소리 안에 비브라토가 있으면 그 소리의 시작·끝까지 넓힘
+    for (let k = 0; k < n;) {
+      if (isNaN(F[k])) { k++; continue; }
+      let e = k; while (e + 1 < n && !isNaN(F[e + 1])) e++;            // 소리 구간 [k, e]
+      let f = -1, l = -1, run = 0, longest = 0; for (let j = k; j <= e; j++) { if (vib[j]) { if (f < 0) f = j; l = j; run++; longest = Math.max(longest, run); } else run = 0; }
+      if (f >= 0 && longest >= 30) { // 0.3초 넘게 이어진 비브라토만 (잠깐 비슷해 보이는 음 연속은 넓히지 않음)
+        for (let j = k; j < f && f - j <= 25; j++) { vib[j] = 1; V[j] = V[f]; }
+        for (let j = l + 1; j <= e && j - l <= 25; j++) { vib[j] = 1; V[j] = V[l]; }
+      }
+      // 비브라토 음과 음 사이 전환 구간: 판별은 꺼지지만 흔들림은 남아 있으므로 비브라토 한 주기 정도(±0.08초)로 평평하게
+      if (longest >= 30) for (let j = k; j <= e; j++) if (!vib[j]) { let near = false; for (let q = Math.max(k, j - 30); q <= Math.min(e, j + 30) && !near; q++) near = vib[q] === 1; if (near) V[j] = MA(F, j, 8); }
+      k = e + 1;
+    }
+    // 음량의 규칙적인 떨림(트레몰로) 판별: 로그 음량이 초당 3~10번 오르내림
+    const LR = Rs.map(v => Math.log(v + 1e-6)), LM = new Float64Array(n);
+    for (let k = 0; k < n; k++) LM[k] = MA(LR, k, 12);
+    const trem = new Uint8Array(n);
+    for (let k = 0; k < n; k++) {
+      let lo = Infinity, hi = -Infinity;
+      for (let j = k - 20; j <= k + 20; j++) if (j >= 0 && j < n && !isNaN(V[j])) { lo = Math.min(lo, V[j]); hi = Math.max(hi, V[j]); }
+      if (!(hi - lo < 0.8)) continue; // 음높이가 움직이면(선율) 트레몰로 아님
+      const o = osc(LR, LM, k, 0.05); if (o.cnt >= 35 && o.cross >= 3 && o.cross <= 10 && o.flat < 0.45 && o.sym > 0.15) trem[k] = 1;
+    }
+    return { P: F, V, vib, trem, C, R, Rs, hop: hopSec, rmsRef };
   }
 
   // ---------- 2. 음표 분할 ----------
   function segment(tr, { jump = 0.6, hold = 8, minDur = 0.07 } = {}) {
-    const { P, hop } = tr, R = tr.Rs || tr.R, n = P.length, segs = [];
+    const P = tr.V || tr.P, { hop } = tr, R = tr.Rs || tr.R, n = P.length, segs = [];
+    // 비브라토·트레몰로 구간과 그 앞뒤 0.3초 (음과 음 사이 전환부도 규칙적인 음량 골이 남아 있음)
+    const wob = new Uint8Array(n);
+    if (tr.vib) for (let k = 0; k < n; k++) if (tr.vib[k] || tr.trem[k]) for (let j = Math.max(0, k - 30); j <= Math.min(n - 1, k + 30); j++) wob[j] = 1;
+    const wobble = k => wob[k] === 1;
     let cur = null, gap = 0;
     const close = () => { if (cur) segs.push(cur); cur = null; };
     for (let k = 0; k < n; k++) {
@@ -437,14 +485,14 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
         // (비브라토의 규칙적인 음량 떨림은 절반 아래로 내려가지 않으므로 걸리지 않음)
         let pmax = 0; // 이번 음이 시작된 뒤 가장 컸던 음량 (피아노처럼 서서히 줄어드는 소리도 잡힘)
         for (let j = start; j < k; j++) pmax = Math.max(pmax, R[j]);
-        if (r < 0.45 * pmax && R[k + 3] > 1.6 * Math.max(r, 1e-9) && R[k + 3] > 0.15 * tr.rmsRef && r <= R[k - 1] + 1e-12) {
+        if (r < (wobble(k) ? 0.15 : 0.45) * pmax && R[k + 3] > 1.6 * Math.max(r, 1e-9) && R[k + 3] > 0.15 * tr.rmsRef && r <= R[k - 1] + 1e-12) {
           parts.push({ a: start, b: k - 1, onsetEnd: onsetCut }); start = k; onsetCut = true; k += 6; continue;
         }
         if (!(r <= R[k - 1] && r <= R[k + 1])) continue;
         let lmax = 0, rmax = 0;
         for (let j = Math.max(start, k - 15); j < k; j++) lmax = Math.max(lmax, R[j]);
         for (let j = k + 1; j <= Math.min(sg.b, k + 15); j++) rmax = Math.max(rmax, R[j]);
-        if (r < 0.45 * Math.min(lmax, rmax)) { parts.push({ a: start, b: k - 1 }); start = k + 1; onsetCut = false; }
+        if (r < (wobble(k) ? 0.15 : 0.45) * Math.min(lmax, rmax)) { parts.push({ a: start, b: k - 1 }); start = k + 1; onsetCut = false; }
       }
       parts.push({ a: start, b: sg.b });
       if (onsetCut) parts[parts.length - 1].onset = true;
@@ -462,7 +510,8 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
     const levelOf = sg => { const v = []; const len = sg.b - sg.a + 1; for (let k = sg.a + Math.floor(len * 0.25); k <= sg.b - Math.floor(len * 0.25); k++) if (!isNaN(P[k])) v.push(P[k]); return median(v); };
     for (let i = parts.length - 1; i > 0; i--) {
       const a = parts[i - 1], b = parts[i];
-      if (b.onset || b.a - a.b > 3 || Math.abs(levelOf(b) - levelOf(a)) >= 0.9 || dipAt(b.a) <= 0.6) continue; // 새 타건으로 나뉜 곳은 다시 합치지 않음
+      // 새 타건으로 나뉜 곳은 다시 합치지 않음. 비브라토·트레몰로 구간의 규칙적인 음량 골은 '진짜 끊김'으로 보지 않음
+      if (b.onset || b.a - a.b > 3 || Math.abs(levelOf(b) - levelOf(a)) >= 0.9 || dipAt(b.a) <= (wobble(b.a) ? 0.15 : 0.6)) continue;
       a.b = b.b; parts.splice(i, 1);
     }
     const notes = [];
@@ -1065,27 +1114,17 @@ async function analyze(buf, id = generation) {
     beatMapData = Hum.beatMap(result.notes);
     detectedTempo = beatMapData ? { bpm: beatMapData.bpm, offset: beatMapData.anchors[0].t } : result.tempo;
   }
-  autoGrid();
   applyTempo();
   applyLevel();
   showResultStatus();
 }
 
 let trimNote = '', autoMono = false;
-// 박 지도에서 16분음표 자리(…25, …75박)에 놓인 음이 15%를 넘으면 최소 음표를 16분으로 (사용자가 직접 바꾼 적 없을 때)
-let gridTouched = false, gridAuto = '';
-function autoGrid() {
-  gridAuto = '';
-  if (gridTouched || !beatMapData) return;
-  const A = beatMapData.anchors, odd = A.filter(a => Math.abs(a.b * 2 - Math.round(a.b * 2)) > 0.1).length;
-  const want = odd > 0.15 * A.length ? '4' : '2';
-  if ($('grid').value !== want) { $('grid').value = want; if (want === '4') gridAuto = ' · 빠른 음이 많아 최소 음표를 16분음표로 바꿈'; }
-}
 function showResultStatus() {
   const tempoMsg = detectedTempo && $('autoTempo').checked ? ` · 템포 ${beatMapData ? '약 ' : ''}${detectedTempo.bpm} BPM 자동 추정${beatMapData ? ' (빨라지고 느려지는 것 따라감)' : ''}` : '';
   setStatus((aiRaw ? `${aiRaw.length}개 AI 검출 → ${notes.length}개 정리`
     : original.length ? `${original.length}개 음표 검출` : '음표 검출 실패 · 녹음 음량과 분석 엔진을 확인하세요') + tempoMsg + trimNote
-    + (autoMono && sourceKind === 'mono' ? ' · 혼자 부른 소리라 단선율 분석으로 자동 전환함' : '') + gridAuto);
+    + (autoMono && sourceKind === 'mono' ? ' · 혼자 부른 소리라 단선율 분석으로 자동 전환함' : ''));
   $('monoHint').hidden = !(sourceKind === 'ai' && aiLine);
 }
 
@@ -1191,7 +1230,7 @@ function applyLevel() {
   const oct = $('oct').value;
   if (oct === 'auto') {
     if (kids && arranged.length) shift = 12 * Math.round((67 - median(arranged.map(n => n.m + transpose))) / 12);
-    else if (line && arranged.length) shift = 12 * Math.round((71 - median(arranged.map(n => n.m + transpose))) / 12); // 노래·허밍은 높은음자리표 가운데(B4) 근처로
+    // 일반 모드는 실제 음역 그대로 (낮은 목소리는 낮은음자리표로 자동 표시)
   } else shift = +oct;
   const fold = m => { if (!kids || oct !== 'auto') return m; while (m < 60) m += 12; while (m > 81) m -= 12; return m; };
 
@@ -1354,9 +1393,17 @@ function sliceMeasure(rows, a, b, g, beats, ctx) {
 
 function buildScore() {
   const kids = $('kids').checked;
-  const g = kids ? 2 : +$('grid').value, beats = +$('meter').value, measureLen = beats * g;
-  const unit = 60 / getBpm() / g;
+  const line = sourceKind === 'mono' || (sourceKind === 'ai' && aiLine); // 한 줄 선율(허밍·혼자 부른 노래)
   const useMap = !!beatMapData && $('autoTempo').checked;
+  const posAt = (t, gg) => useMap ? Hum.warp(beatMapData, t) * gg : (t - timeOffset) / (60 / getBpm() / gg);
+  // 최소 음표 자동: 서로 다른 시작 시각(0.05초 넘게 떨어진)이 8분 격자에서 같은 칸에 몰리면 16분으로
+  // (같은 칸에 몰리면 음이 지워지거나 화음처럼 겹치므로). 어린이 모드도 멜로디를 지우지 않도록 같은 규칙
+  const ons = [];
+  for (const n of [...notes].sort((a, b) => a.start - b.start)) if (!ons.length || n.start - ons[ons.length - 1] > 0.05) ons.push(n.start);
+  const crowded = ons.some((t, i) => i && Math.round(posAt(t, 2)) === Math.round(posAt(ons[i - 1], 2)));
+  const autoG = crowded ? 4 : 2;
+  $('grid').options[0].text = `자동 (${autoG === 4 ? '16분' : '8분'}음표)`;
+  const g = kids || $('grid').value === 'auto' ? autoG : +$('grid').value, beats = +$('meter').value, measureLen = beats * g;
   const ms = notes.map(n => n.m);
   let mode = kids ? ($('kidsLH').checked ? 'grand' : 'treble') : $('staff').value;
   if (mode === 'auto') {
@@ -1371,10 +1418,22 @@ function buildScore() {
 
   let rows = notes.map(n => {
     // 박 지도가 있으면(노래·허밍, 템포 자동) 템포 변화를 따라 박 위치를 계산, 아니면 고정 템포
-    const pos = t => useMap ? Hum.warp(beatMapData, t) * g : (t - timeOffset) / unit;
-    const s = Math.max(0, Math.round(pos(n.start)));
-    return { id: n.id, m: n.m, edited: n.edited, unsure: n.unsure && !n.edited, s, e: Math.max(s + 1, Math.round(pos(n.end))), staff: staffOf(n.m) };
+    const s = Math.max(0, Math.round(posAt(n.start, g)));
+    return { id: n.id, m: n.m, edited: n.edited, unsure: n.unsure && !n.edited, s, e: Math.max(s + 1, Math.round(posAt(n.end, g))), staff: staffOf(n.m) };
   });
+  // ② 한 줄 선율은 양자화 뒤에도 한 줄: 같은 칸에 몰린 음은 다음 칸으로, 겹치는 앞 음은 뒤 음 시작에서 끊음 (화음이 생기지 않게)
+  if (line && !kids) {
+    rows.sort((a, b) => a.s - b.s || a.e - b.e);
+    const out = [];
+    for (const r of rows) {
+      const p = out[out.length - 1];
+      if (p && r.s <= p.s) { if (r.e > p.s + 1) r.s = p.s + 1; else continue; }
+      if (p && p.e > r.s) p.e = r.s;
+      r.e = Math.max(r.e, r.s + 1);
+      out.push(r);
+    }
+    rows = out;
+  }
   if (kids) {
     rows = Kids.rhythm(rows, g, measureLen);
     if ($('kidsFinger').checked) Kids.fingers(rows.map(r => Theory.spell(r.m, ctx).d)).forEach((f, i) => { rows[i].finger = f; });
@@ -1567,10 +1626,14 @@ function render() {
           });
         }
         // 계이름: 아래로 내린 기둥·이음줄과 겹치지 않게 (어린이: 크고 색깔 있게)
+        let lastX = -1e9, lastW = 0, row = 0; // 붙어 있는 계이름은 두 줄로 엇갈려 겹치지 않게
         if (solMode !== 'off') for (const it of info) {
           if (it.p.rest || it.heads.length !== 1 || it.heads[0].tieIn) continue;
           const h = it.heads[0], stemLow = !it.up && it.p.type !== 'whole' ? (it.stemEnd ?? h.y + 32) + (kids ? 17 : 14) : 0;
-          s += `<text x="${it.x}" y="${Math.max(base + (kids ? 38 : 34), h.y + (kids ? 24 : 20), stemLow)}" font-size="${kids ? 16 : 12}" font-weight="${kids ? 700 : 400}" text-anchor="middle" fill="${kColor ? Kids.colorOf(h.m, ctx) : '#556'}">${Theory.solfege(h.m, ctx, solMode)}</text>`;
+          const label = Theory.solfege(h.m, ctx, solMode), fs = kids ? (g === 4 ? 12 : 16) : (g === 4 ? 10 : 12), w = fs * (label.length * 0.95 + 0.2);
+          row = it.x - lastX < (w + lastW) / 2 + 2 ? 1 - row : 0;
+          lastX = it.x; lastW = w;
+          s += `<text x="${it.x}" y="${Math.max(base + (kids ? 38 : 34), h.y + (kids ? 24 : 20), stemLow) + row * (fs + 3)}" font-size="${kids ? (g === 4 ? 12 : 16) : (g === 4 ? 10 : 12)}" font-weight="${kids ? 700 : 400}" text-anchor="middle" fill="${kColor ? Kids.colorOf(h.m, ctx) : '#556'}">${Theory.solfege(h.m, ctx, solMode)}</text>`;
         }
         // 손가락 번호: 오른손 음표 위 (기둥·이음줄 위로)
         if (kids) for (const it of info) {
@@ -1716,7 +1779,7 @@ function toMusicXML() {
   const grand = staves.length === 2, bpm = getBpm();
   let xml = '<?xml version="1.0" encoding="UTF-8"?>'
     + '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">'
-    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.23</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
+    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.24</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
   measures.forEach((staffPieces, i) => {
     xml += `<measure number="${i + 1}">`;
     if (i === 0) {
@@ -2060,7 +2123,7 @@ $('kidsKeep').onchange = applyLevel;
 syncKidsUI();
 $('bpm').onchange = () => { $('bpm').value = getBpm(); if (detectedTempo && +$('bpm').value !== detectedTempo.bpm) $('autoTempo').checked = false; render(); };
 for (const id of ['meter', 'staff', 'solfege']) $(id).onchange = render;
-$('grid').onchange = () => { gridTouched = true; render(); };
+$('grid').onchange = render;
 $('restore').onclick = () => {
   $('level').value = 'original'; $('oct').value = 'auto'; $('transpose').value = '0'; $('key').value = 'auto';
   edits.clear(); deleted.clear();

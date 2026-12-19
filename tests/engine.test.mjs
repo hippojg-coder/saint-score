@@ -56,8 +56,20 @@ const cases = [
   ['8분쉼표 보존 (0.35초 소리 + 0.15초 쉼)', synth(seq([60, 64, 67, 64, 60, 64], 0.35, { gap: 0.15 })), r => {
     const n = r.notes, lens = n.map(v => v.end - v.start);
     return [n.length === 6 && lens.every(l => l < 0.42), `${n.length}개, 길이 ${lens.map(l => l.toFixed(2)).join(' ')}`]; }],
+  ['꾸밈음 트릴 (도레도레… 16분음표 16개)', synth(seq([...Array(16)].map((_, i) => i % 2 ? 62 : 60), 0.125)), r => { const got = r.snap.notes.map(n => n.m); return [got.length === 16 && got.every((m, i) => m === (i % 2 ? 62 : 60)), `${got.length}/16`]; }],
+  ['비브라토 음 사이 반음 진행 (도-도#-레, 각 0.9초 ±60센트, 떨림 40%)', synth(seq([60, 61, 62], 0.9, { vib: 0.6, rate: 5, trem: 0.4 })), r => { const got = r.snap.notes.map(n => n.m); return [got.join() === '60,61,62', `${got.length}개 ${got.map(nm).join(' ')}`]; }],
 ];
 for (const [name, x, f] of cases) { const r = await run(x); const [ok, d] = f(r); check(name, ok, d); }
+
+// 비브라토 전수 점검: 음높이 3 × 폭 4 × 빠르기 3 × 음량 떨림 2 = 72가지, 모두 한 음이어야 함
+{
+  const bad = [];
+  for (const m of [45, 57, 69]) for (const vib of [0.3, 0.6, 1, 1.3]) for (const rate of [4, 5.5, 7]) for (const trem of [0, 0.6]) {
+    const r = await run(synth([{ m, s: 0.4, d: 2, vib, rate, trem }]));
+    if (r.snap.notes.length !== 1 || r.snap.notes[0].m !== m) bad.push(`${nm(m)} ±${vib} ${rate}Hz 떨림${trem}: ${r.snap.notes.length}개`);
+  }
+  check('비브라토 72가지 모두 한 음으로', bad.length === 0, bad.length ? bad.slice(0, 4).join(', ') : '72/72');
+}
 
 // 박자 지도: 16분음표 16개 = 4박, 8분음표 8개 = 4박
 for (const [name, dur, n, beats] of [['박자 지도: 16분음표 16개 = 4박', 0.125, 16, 4], ['박자 지도: 8분음표 8개 + 4분음표 4개 = 8박', null, 12, 8]]) {
