@@ -1,0 +1,88 @@
+// Saint Score 엔진 회귀시험: 정답을 아는 합성음을 만들어 Hum 엔진 결과를 채점
+// 실행: node tests/engine.test.mjs   (index.html 안의 Hum 엔진을 그대로 불러옴)
+import fs from 'node:fs';
+const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const a = html.indexOf('(function (root) {'), b = html.indexOf('})(globalThis);') + 15;
+new Function(html.slice(a, b))();
+const Hum = globalThis.Hum, SR = 16000;
+const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const nm = m => NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+
+// 합성: notes = [{m, s, d, amp?, vib?(반음 진폭), cents?}], kind 'voice' | 'piano'
+function synth(notes, { kind = 'voice', total } = {}) {
+  const T = total ?? Math.max(...notes.map(n => n.s + n.d)) + 0.5, x = new Float32Array(Math.ceil(T * SR));
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5);
+  for (const n of notes) {
+    const a0 = Math.floor(n.s * SR), len = Math.floor(n.d * SR); let ph = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR, vr = n.rate || 5.6, v = n.vib ? n.vib * Math.sin(2 * Math.PI * vr * t) : 0;
+      const f = 440 * 2 ** ((n.m + (n.cents || 0) / 100 + v - 69) / 12); ph += 2 * Math.PI * f / SR;
+      const env = kind === 'piano' ? Math.exp(-t * 2.5) * Math.min(1, i / 60) * Math.min(1, (len - i) / 300)
+        : Math.min(1, t / 0.02) * Math.min(1, (len - i) / (0.025 * SR)) * (n.vib ? 1 + (n.trem ?? 0.08) * Math.sin(2 * Math.PI * vr * t) : 1);
+      const amp = (n.amp ?? 1) * 0.3 * env;
+      x[a0 + i] += amp * (Math.sin(ph) + 0.5 * Math.sin(2 * ph) + 0.25 * Math.sin(3 * ph) + 0.12 * Math.sin(4 * ph));
+    }
+  }
+  for (let i = 0; i < x.length; i++) x[i] += rnd() * 0.002; // 약한 잡음
+  return x;
+}
+const seq = (ms, dur, { gap = 0, start = 0.4, ...o } = {}) => ms.map((m, i) => ({ m, s: start + i * (dur + gap), d: dur, ...o }));
+
+async function run(x) {
+  const tr = await Hum.track(x, SR, {});
+  const notes = Hum.legato(Hum.prune(Hum.segment(tr)));
+  return { notes, snap: Hum.snap(notes) };
+}
+const results = [];
+function check(name, ok, detail) { results.push({ name, ok, detail }); console.log((ok ? 'PASS ' : 'FAIL ') + name + (detail ? '  — ' + detail : '')); }
+
+const C_MAJ = [60, 62, 64, 65, 67, 69, 71, 72, 72, 71, 69, 67, 65, 64, 62, 60];
+const cases = [
+  ['8분음표 16개 (120 BPM)', synth(seq(C_MAJ, 0.25)), r => { const got = r.snap.notes.map(n => n.m); return [got.join() === C_MAJ.join(), `${got.length}/16 ${got.map(nm).join(' ')}`]; }],
+  ['16분음표 16개 (120 BPM)', synth(seq(C_MAJ, 0.125)), r => { const got = r.snap.notes.map(n => n.m); return [got.join() === C_MAJ.join(), `${got.length}/16 ${got.map(nm).join(' ')}`]; }],
+  ['반음계 13개', synth(seq([...Array(13)].map((_, i) => 60 + i), 0.4)), r => { const got = r.snap.notes.map(n => n.m); return [got.length === 13 && got.every((m, i) => m === 60 + i), `${got.length}/13 ${got.map(nm).join(' ')}`]; }],
+  ['비브라토 ±50센트 2초 (A3)', synth([{ m: 57, s: 0.4, d: 2, vib: 0.5 }]), r => { const got = r.snap.notes.map(n => n.m); return [got.length === 1 && got[0] === 57, `${got.length}개 ${got.map(nm).join(' ')}`]; }],
+  ['비브라토 ±75센트 2초 (E4)', synth([{ m: 64, s: 0.4, d: 2, vib: 0.75 }]), r => { const got = r.snap.notes.map(n => n.m); return [got.length === 1 && got[0] === 64, `${got.length}개 ${got.map(nm).join(' ')}`]; }],
+  ['비브라토 멜로디 (도-미-솔, 각 1초 ±50센트)', synth(seq([60, 64, 67], 1, { vib: 0.5 })), r => { const got = r.snap.notes.map(n => n.m); return [got.join() === '60,64,67', `${got.length}개 ${got.map(nm).join(' ')}`]; }],
+  ['스타카토와 쉼표 보존 (0.3초 소리 + 0.3초 쉼)', synth(seq([60, 62, 64, 65, 67, 65, 64, 62], 0.3, { gap: 0.3 })), r => {
+    const n = r.notes, lens = n.map(v => v.end - v.start);
+    return [n.length === 8 && lens.every(l => l < 0.42), `${n.length}개, 길이 ${lens.map(l => l.toFixed(2)).join(' ')}`]; }],
+  ['피아노 반복음 (솔솔라라솔솔미)', synth(seq([67, 67, 69, 69, 67, 67, 64], 0.45), { kind: 'piano' }), r => { const got = r.snap.notes.map(n => n.m); return [got.join() === '67,67,69,69,67,67,64', `${got.length}/7 ${got.map(nm).join(' ')}`]; }],
+  ['작은 소리 첫 음 (30% 음량 0.2초) 유지', synth([{ m: 62, s: 0.4, d: 0.2, amp: 0.3 }, ...seq([64, 65, 67], 0.4, { start: 0.65 })]), r => { const got = r.snap.notes.map(n => n.m); return [got.join() === '62,64,65,67', `${got.length}/4 ${got.map(nm).join(' ')}`]; }],
+  ['음정이 점점 내려가는 허밍 (0→-60센트)', synth([60, 62, 64, 65, 67, 65, 64, 62, 60].map((m, i) => ({ m, s: 0.4 + i * 0.45, d: 0.4, cents: -i * 7.5 }))), r => { const got = r.snap.notes.map(n => n.m); return [got.join() === '60,62,64,65,67,65,64,62,60', `${got.map(nm).join(' ')}`]; }],
+  ['비브라토 ±100센트·6.5Hz·떨림 30% 2초 (C4)', synth([{ m: 60, s: 0.4, d: 2, vib: 1, rate: 6.5, trem: 0.3 }]), r => { const got = r.snap.notes.map(n => n.m); return [got.length === 1 && got[0] === 60, `${got.length}개 ${got.map(nm).join(' ')}`]; }],
+  ['남자 낮은 목소리 비브라토 (A2 ±60센트, 떨림 25%)', synth([{ m: 45, s: 0.4, d: 2, vib: 0.6, rate: 5, trem: 0.25 }]), r => { const got = r.snap.notes.map(n => n.m); return [got.length === 1 && got[0] === 45, `${got.length}개 ${got.map(nm).join(' ')}`]; }],
+  ['비브라토 멜로디 (솔-라-솔-미, 각 0.8초 ±70센트, 떨림 25%)', synth(seq([67, 69, 67, 64], 0.8, { vib: 0.7, trem: 0.25, rate: 6 })), r => { const got = r.snap.notes.map(n => n.m); return [got.join() === '67,69,67,64', `${got.length}개 ${got.map(nm).join(' ')}`]; }],
+  ['8분쉼표 보존 (0.35초 소리 + 0.15초 쉼)', synth(seq([60, 64, 67, 64, 60, 64], 0.35, { gap: 0.15 })), r => {
+    const n = r.notes, lens = n.map(v => v.end - v.start);
+    return [n.length === 6 && lens.every(l => l < 0.42), `${n.length}개, 길이 ${lens.map(l => l.toFixed(2)).join(' ')}`]; }],
+];
+for (const [name, x, f] of cases) { const r = await run(x); const [ok, d] = f(r); check(name, ok, d); }
+
+// 박자 지도: 16분음표 16개 = 4박, 8분음표 8개 = 4박
+for (const [name, dur, n, beats] of [['박자 지도: 16분음표 16개 = 4박', 0.125, 16, 4], ['박자 지도: 8분음표 8개 + 4분음표 4개 = 8박', null, 12, 8]]) {
+  const notes = dur ? seq(C_MAJ.slice(0, n), dur) : [...seq(C_MAJ.slice(0, 8), 0.25), ...seq([67, 65, 64, 62], 0.5, { start: 0.4 + 8 * 0.25 })];
+  const r = await run(synth(notes));
+  const map = Hum.beatMap(r.notes), last = r.notes[r.notes.length - 1];
+  const span = map ? Hum.warp(map, last.end) - Hum.warp(map, r.notes[0].start) : NaN;
+  check(name, Math.abs(span - beats) <= 0.5, `계산된 길이 ${span.toFixed(2)}박 (정답 ${beats}박)`);
+}
+
+// 박자 지도: 4분음표 위주 곡(학교종 리듬)이 16분 자리로 잘못 읽히지 않아야 함 (16분 격자 도입 후 생긴 실수 방지)
+{
+  const mel = [1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 3]; let t = 0.4; const ns = [];
+  mel.forEach((d, i) => { if (i !== 12) ns.push({ start: t, end: t + d * 0.45 - 0.05, pitch: 60 }); t += d * 0.45; });
+  const map = Hum.beatMap(ns), offGrid = map.anchors.filter(a => !Number.isInteger(a.b)).length;
+  check('박자 지도: 4분음표 곡(133 BPM)은 정박으로', Math.abs(map.bpm - 133.3) < 3 && offGrid === 0, `템포 ${map.bpm}, 정박이 아닌 음 ${offGrid}개`);
+}
+
+// 음정 보정 정직성: 보정으로 바뀐 음(단순 반올림과 다른 음)은 모두 '확인 필요'로 표시돼야 함
+{
+  const r = await run(synth([60, 62, 64, 65, 67, 69, 71, 72].map((m, i) => ({ m, s: 0.4 + i * 0.4, d: 0.35, cents: [0, 45, -40, 10, -48, 30, 46, -20][i] }))));
+  const silent = r.snap.notes.filter(n => n.m !== Math.round(n.pitch - n.drift) && !n.unsure);
+  check('음정 보정으로 바뀐 음은 모두 경고 표시', silent.length === 0, `경고 없이 바뀐 음 ${silent.length}개`);
+}
+
+const fail = results.filter(r => !r.ok).length;
+console.log(`\n${results.length - fail}/${results.length} 통과`);
+process.exitCode = fail ? 1 : 0;

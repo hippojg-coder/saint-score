@@ -128,7 +128,7 @@
 <body>
 <header class="hero">
   <div style="position:relative;z-index:1">
-    <span class="pill">Saint Score 0.22 · 무료 공개</span>
+    <span class="pill">Saint Score 0.23 · 무료 공개</span>
     <h1>소리를 악보로,<br>쉽게 치는 악보까지<small>허밍·피아노·노래를 악보와 MIDI로</small></h1>
     <p>부르거나 쳐서 녹음하면 AI가 음을 찾아 악보로 적고, 아이도 칠 수 있는 쉬운 악보로 바꿔 줍니다.</p>
   </div>
@@ -198,7 +198,7 @@
       <label><input type="checkbox" id="kidsLH" checked> 쉬운 왼손</label>
       <label><input type="checkbox" id="kidsFinger" checked> 손가락 번호</label>
       <label><input type="checkbox" id="kidsColor" checked> 계이름 색</label>
-      <label title="부른 높이 그대로. 조표(♯·♭)가 붙을 수 있어요"><input type="checkbox" id="kidsKeep"> 원래 높이 유지</label>
+      <label title="부른 조 그대로(♯·♭이 붙을 수 있음). 옥타브는 '음역' 설정을 따라요"><input type="checkbox" id="kidsKeep"> 원래 조 유지</label>
       <span class="kidsKey">원곡 조성 <b id="kidsKeyName">-</b> <span id="kidsKeyMove">→ 다장조로 옮김</span> · 틀리면 <select id="kidsKeySel" aria-label="원곡 조성 바꾸기"><option value="auto">자동 추정</option></select></span>
     </span>
     <small>멜로디만 남겨 다장조(C)로 옮기고, 가운데 도~높은 라 안에서 박에 맞춘 쉬운 리듬으로 적어요. 왼손은 마디마다 화음 바닥음 하나. 원곡 노래는 보컬만 뽑은 파일(인터넷에서 'vocal remover' 검색)이나 따라 부른 허밍을 넣으면 훨씬 정확해요.</small>
@@ -377,6 +377,9 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
     const P = new Float64Array(n).fill(NaN), C = new Float64Array(n), R = new Float64Array(n);
     const frame = k => { const st = k * hop - (win >> 1), w = new Float32Array(win); for (let j = 0; j < win; j++) w[j] = x[st + j] || 0; return w; };
     for (let k = 0; k < n; k++) { const w = frame(k); let e = 0; for (const v of w) e += v * v; R[k] = Math.sqrt(e / win); }
+    // 끊김·새 타건 감지용 짧은 창(약 20ms) 음량: 50ms 창은 같은 음 반복 사이의 짧은 틈을 뭉개 버림
+    const Rs = new Float64Array(n), sw = hop;
+    for (let k = 0; k < n; k++) { let e = 0; const st = k * hop - (sw >> 1); for (let j = 0; j < 2 * sw; j++) { const v = x[st + j] || 0; e += v * v; } Rs[k] = Math.sqrt(e / (2 * sw)); }
     const loud = [...R].sort((a, b) => b - a);
     const rmsRef = median(loud.slice(0, Math.max(1, Math.floor(n * 0.1)))) || 1;
     for (let k = 0; k < n; k++) {
@@ -397,12 +400,12 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
       const nb = []; for (let j = k - 2; j <= k + 2; j++) if (!isNaN(Q[j])) nb.push(Q[j]);
       F[k] = median(nb);
     }
-    return { P: F, C, R, hop: hopSec, rmsRef };
+    return { P: F, C, R, Rs, hop: hopSec, rmsRef };
   }
 
   // ---------- 2. 음표 분할 ----------
-  function segment(tr, { jump = 0.6, hold = 5, minDur = 0.07 } = {}) {
-    const { P, R, hop } = tr, n = P.length, segs = [];
+  function segment(tr, { jump = 0.6, hold = 8, minDur = 0.07 } = {}) {
+    const { P, hop } = tr, R = tr.Rs || tr.R, n = P.length, segs = [];
     let cur = null, gap = 0;
     const close = () => { if (cur) segs.push(cur); cur = null; };
     for (let k = 0; k < n; k++) {
@@ -414,7 +417,8 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
       if (Math.abs(p - level) > jump) {
         let ok = true; const vals = [];
         for (let j = k; j < k + hold; j++) { if (j >= n || isNaN(P[j]) || Math.abs(P[j] - level) <= jump) { ok = false; break; } vals.push(P[j]); }
-        if (ok && Math.max(...vals) - Math.min(...vals) < 1.2) {
+        // 새 음 = 0.08초 이상 '평평하게' 머문 높이 (비브라토는 계속 오르내리므로 여기에 걸리지 않음)
+        if (ok && Math.max(...vals) - Math.min(...vals) < 0.8) {
           // 시작 0.1초 안에 음높이가 바뀌면 새 음이 아니라 끌어올림(스쿱) → 시작 시각은 유지하고 음높이 기준만 새로
           if (cur.f.length < 10) cur = { a: cur.a, b: k, f: [k] }; else { close(); cur = { a: k, b: k, f: [k] }; }
           continue;
@@ -429,15 +433,18 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
       for (let k = sg.a + 8; k <= sg.b - 8; k++) {
         if (k - start < 8) continue;
         const r = R[k];
-        // 새 타건: 30ms 안에 음량이 1.6배 이상 뛰어오르고, 충분히 큰 소리
-        if (R[k + 3] > 1.6 * Math.max(r, 1e-9) && R[k + 3] > 0.15 * tr.rmsRef && r <= R[k - 1] + 1e-12) {
+        // 새 타건: 소리가 이번 음의 최대치 절반 아래로 확실히 줄었다가, 30ms 안에 1.6배 이상 뛰어오름
+        // (비브라토의 규칙적인 음량 떨림은 절반 아래로 내려가지 않으므로 걸리지 않음)
+        let pmax = 0; // 이번 음이 시작된 뒤 가장 컸던 음량 (피아노처럼 서서히 줄어드는 소리도 잡힘)
+        for (let j = start; j < k; j++) pmax = Math.max(pmax, R[j]);
+        if (r < 0.45 * pmax && R[k + 3] > 1.6 * Math.max(r, 1e-9) && R[k + 3] > 0.15 * tr.rmsRef && r <= R[k - 1] + 1e-12) {
           parts.push({ a: start, b: k - 1, onsetEnd: onsetCut }); start = k; onsetCut = true; k += 6; continue;
         }
         if (!(r <= R[k - 1] && r <= R[k + 1])) continue;
         let lmax = 0, rmax = 0;
         for (let j = Math.max(start, k - 15); j < k; j++) lmax = Math.max(lmax, R[j]);
         for (let j = k + 1; j <= Math.min(sg.b, k + 15); j++) rmax = Math.max(rmax, R[j]);
-        if (r < 0.55 * Math.min(lmax, rmax)) { parts.push({ a: start, b: k - 1 }); start = k + 1; onsetCut = false; }
+        if (r < 0.45 * Math.min(lmax, rmax)) { parts.push({ a: start, b: k - 1 }); start = k + 1; onsetCut = false; }
       }
       parts.push({ a: start, b: sg.b });
       if (onsetCut) parts[parts.length - 1].onset = true;
@@ -465,7 +472,8 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
       const t0 = sg.a + Math.floor(len * 0.25), t1 = sg.b - Math.floor(len * 0.25), vals = [];
       for (let k = t0; k <= t1; k++) if (!isNaN(P[k])) vals.push(P[k]);
       let e = 0, c = 0; for (let k = sg.a; k <= sg.b; k++) { e += R[k]; c += tr.C[k]; }
-      notes.push({ pitch: median(vals), start: sg.a * hop, end: (sg.b + 1) * hop, energy: e / len / tr.rmsRef, c: c / len });
+      const core = vals.length ? vals : [P[sg.a]];
+      notes.push({ pitch: median(vals), start: sg.a * hop, end: (sg.b + 1) * hop, energy: e / len / tr.rmsRef, c: c / len, spread: Math.max(...core) - Math.min(...core) });
     }
     return notes;
   }
@@ -475,11 +483,16 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
     let out = [];
     for (let i = 0; i < notes.length; i++) {
       const n = notes[i], d = n.end - n.start, prev = notes[i - 1], next = notes[i + 1];
-      if (n.energy < 0.2 && d < 0.35) continue; // 숨소리·시작 잡음처럼 아주 약한 소리
+      if (n.energy < 0.2 && d < 0.35 && n.c < 0.8) continue; // 숨소리처럼 아주 약하고 음높이도 불분명한 소리 (분명한 음은 작아도 남김)
       if (d < 0.13) {
         const touchPrev = prev && n.start - prev.end < 0.05, touchNext = next && next.start - n.end < 0.05;
-        if (touchPrev || touchNext) { // 이웃과 붙은 짧은 음 = 경과음 → 흡수
-          if (touchNext) next.start = n.start; else out[out.length - 1].end = n.end;
+        // 이웃과 붙은 짧은 음 중 '미끄러지는 소리'(음높이가 흔들리거나 불분명, 아주 짧음)만 경과음으로 흡수.
+        // 음높이가 안정된 짧은 음(빠른 16분음표 등)은 남김
+        const glide = d < 0.06 || n.c < 0.8 || (n.spread ?? 0) > 0.6;
+        // 긴 음 끝에 붙은 짧은 꼬리(소리를 끄며 음이 살짝 처짐): 뒤에 이어지는 음이 없고, 앞 음과 1.5반음 안이면 앞 음의 끝
+        const tail = touchPrev && !touchNext && out.length && Math.abs(n.pitch - prev.pitch) < 1.5 && prev.end - prev.start > 3 * d;
+        if (((touchPrev || touchNext) && glide) || tail) {
+          if (touchNext) next.start = n.start; else if (out.length) out[out.length - 1].end = n.end;
           continue;
         }
         if (n.energy < 0.25) continue;
@@ -498,15 +511,17 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
   // 다음 음까지 짧게 끊긴 틈은 채움 (레가토)
   function legato(notes, maxGap = 0.25) {
     return notes.map((n, i) => {
-      const next = notes[i + 1];
-      return next && next.start > n.end && next.start - n.end <= maxGap ? { ...n, end: next.start } : { ...n };
+      const next = notes[i + 1], gap = next ? next.start - n.end : Infinity;
+      const fill = gap > 0 && (gap <= 0.1 || (gap <= maxGap && gap < 0.35 * (n.end - n.start)));
+      return fill ? { ...n, end: next.start } : { ...n };
     });
   }
 
   // ---------- 4. 음 결정 ----------
-  function snapKey(P, W, rel, { win = 6, chrom = 1, wI = 0.3, uni = 0, iters = 4 } = {}) {
+  function snapKey(P, W, rel, { win = 6, chrom = 0.6, wI = 0.3, uni = 0, iters = 4, init = 0 } = {}) {
     const N = P.length, inS = m => MAJOR.includes(mod(m - rel));
-    let off = P.map(() => wmedian(P.map(p => p - Math.round(p)), W)), path = [], total = 0;
+    const o0 = wmedian(P.map(p => p - Math.round(p)), W) + init;
+    let off = P.map(() => o0), path = [], total = 0;
     for (let it = 0; it < iters; it++) {
       const cand = P.map((p, i) => { const c = [], r = Math.round(p - off[i]); for (let m = r - 2; m <= r + 2; m++) c.push(m); return c; });
       const em = (i, m) => W[i] * (P[i] - off[i] - m) ** 2 + (inS(m) ? 0 : chrom);
@@ -541,15 +556,23 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
     for (const rel of keyRel === null ? [...Array(12).keys()] : [keyRel]) { const r = snapKey(P, W, rel, params); if (!best || r.total < best.total) best = { ...r, rel }; }
     return best.path;
   }
+  // 음정 쏠림은 반음 단위로 모호함(전체가 +0.4 쏠림 = −0.6 쏠림 + 한 음 위) → 쏠림이 가장 작은 해석에 가산점
+  const UNSURE = 0.4;
   function snap(notes, keyRel = null) {
     if (!notes.length) return { notes: [], rel: 0 };
     const P = notes.map(n => n.pitch), W = notes.map(n => Math.min(1, (n.end - n.start) / 0.25));
     let best = null;
-    for (const rel of keyRel === null ? [...Array(12).keys()] : [keyRel]) {
-      const r = snapKey(P, W, rel);
-      if (!best || r.total < best.total) best = { ...r, rel };
+    for (const rel of keyRel === null ? [...Array(12).keys()] : [keyRel]) for (const init of [0, -1, 1]) {
+      const r = snapKey(P, W, rel, { init });
+      const score = r.total + 1.5 * r.off.reduce((a, o, i) => a + W[i] * o * o, 0);
+      if (!best || score < best.score) best = { ...r, rel, score };
     }
-    return { notes: notes.map((n, i) => ({ ...n, m: best.path[i], drift: best.off[i] })), rel: best.rel };
+    return { notes: notes.map((n, i) => {
+      const dev = n.pitch - best.off[i] - best.path[i];
+      // 확인 필요: 쏠림을 빼고도 적은 음과 0.4반음 넘게 다르거나, 보정(조·음정 흐름) 때문에 단순 반올림과 다른 음이 된 경우
+      const unsure = Math.abs(dev) > UNSURE || best.path[i] !== Math.round(n.pitch - best.off[i]);
+      return { ...n, m: best.path[i], drift: best.off[i], dev, unsure };
+    }), rel: best.rel };
   }
 
   // ---------- 5. 템포·첫 박 ----------
@@ -559,16 +582,17 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
     const wsum = w.reduce((a, b) => a + b, 0);
     let best = null;
     for (let bpm = minBpm; bpm <= maxBpm; bpm += 0.5) {
-      const sub = 30 / bpm; // 8분음표 길이
+      const sub = 30 / bpm, s16 = sub / 2; // 8분·16분음표 길이
       for (let ph = 0; ph < 16; ph++) {
         const off = on[0] + (ph / 16 - 0.5) * sub * 0.5;
-        let err = 0, onBeat = 0;
+        let err = 0, onBeat = 0, odd = 0;
         on.forEach((t, i) => {
-          const u = (t - off) / sub, e = Math.abs(u - Math.round(u));
+          const u = (t - off) / s16, r = Math.round(u), e = Math.abs(u - r);
           err += w[i] * e * e;
-          if (Math.round(u) % 2 === 0) onBeat += w[i];
+          if (((r % 4) + 4) % 4 === 0) onBeat += w[i];  // 정박 (주의: 이 엔진의 mod()는 12로 나누는 전용 함수)
+          if (((r % 2) + 2) % 2 === 1) odd += w[i];     // 16분 자리
         });
-        const score = err / wsum * 4 - 0.25 * onBeat / wsum + 0.15 * Math.log2(bpm / center) ** 2;
+        const score = err / wsum * 4 + 0.3 * odd / wsum - 0.25 * onBeat / wsum + 0.15 * Math.log2(bpm / center) ** 2;
         if (!best || score < best.score) best = { score, bpm, offset: off };
       }
     }
@@ -590,32 +614,33 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
     const first = tempo(notes);
     let bpm = first.bpm, sub = 30 / bpm;
     const B = Array(on.length).fill(null);
-    B[0] = Math.round((on[0] - first.offset) / sub) / 2;
+    B[0] = Math.round((on[0] - first.offset) / (sub / 2)) / 4;
     let a = 0;
     const bpms = [];
     while (a < on.length - 1) {
       const end = Math.min(on.length - 1, a + win);
       let best = null;
       for (let c = bpm * (1 - range); c <= bpm * (1 + range); c += 0.5) {
-        const sb = 30 / c;
+        const sb = 15 / c; // 16분음표 격자
         for (const shift of shifts) { // 강박이 반 박 밀렸으면 바로잡기
           if (a === 0 && shift) continue;
-          let err = 0, ws = 0, onBeat = 0;
+          let err = 0, ws = 0, onBeat = 0, odd = 0;
           for (let i = a + 1; i <= end; i++) {
             const u = (on[i] - on[a]) / sb, r = Math.round(u), e = u - r;
             err += w[i] * e * e; ws += w[i];
-            if (Number.isInteger(B[a] + shift + r / 2)) onBeat += w[i];
+            if (Number.isInteger(B[a] + shift + r / 4)) onBeat += w[i];
+            if (!Number.isInteger((B[a] + shift) * 2 + r / 2)) odd += w[i];
           }
-          const score = err / ws * 4 - 0.25 * onBeat / ws + smooth * Math.log(c / bpm) ** 2 + (shift ? 0.08 : 0);
+          const score = err / ws * 4 + 0.3 * odd / ws - 0.25 * onBeat / ws + smooth * Math.log(c / bpm) ** 2 + (shift ? 0.08 : 0);
           if (!best || score < best.score) best = { score, c, shift };
         }
       }
-      bpm = best.c; sub = 30 / bpm; bpms.push(bpm);
+      bpm = best.c; sub = 15 / bpm; bpms.push(bpm);
       const base = B[a] + best.shift;
       const last = end === on.length - 1 ? end : a + Math.max(1, Math.floor(win / 2));
       for (let i = a + 1; i <= last; i++) {
-        let b = base + Math.round((on[i] - on[a]) / sub) / 2;
-        if (b <= B[i - 1]) b = B[i - 1] + 0.5; // 같은 박에 두 음이 몰리면 다음 8분으로
+        let b = base + Math.round((on[i] - on[a]) / sub) / 4;
+        if (b <= B[i - 1]) b = B[i - 1] + 0.25; // 같은 자리에 두 음이 몰리면 다음 16분으로
         B[i] = b;
       }
       a = last;
@@ -961,11 +986,11 @@ async function monoTranscribe(buf, id) {
 // 단선율 음표의 음 결정: 음정 보정이 켜져 있으면 조성·음정 쏠림 반영
 function snapMono() {
   if (!monoRaw) return [];
-  const mark = n => { const dev = n.pitch - (n.drift || 0) - n.m; return { ...n, dev, unsure: Math.abs(dev) > UNSURE }; };
+  const mark = n => { const dev = n.pitch - n.m; return { ...n, dev, unsure: Math.abs(dev) > UNSURE }; };
   if (!$('correct').checked) return monoRaw.map(n => mark({ id: n.id, m: Math.round(n.pitch), pitch: n.pitch, start: n.start, end: n.end, c: n.c }));
   const r = Hum.snap(monoRaw); // 부른 음계는 항상 자동으로 찾고, 원곡 조성을 고르면 applyLevel에서 그 조로 옮김
   monoRel = r.rel;
-  return r.notes.map(n => mark({ id: n.id, m: n.m, pitch: n.pitch, drift: n.drift, start: n.start, end: n.end, c: n.c }));
+  return r.notes.map(n => ({ id: n.id, m: n.m, pitch: n.pitch, drift: n.drift, dev: n.dev, unsure: n.unsure, start: n.start, end: n.end, c: n.c }));
 }
 
 // 첫 박 위치는 자동 템포를 끄거나 BPM을 직접 고쳐도 똑같이 유지 (앞쪽 무음이 마디로 잡히지 않게)
@@ -1040,17 +1065,27 @@ async function analyze(buf, id = generation) {
     beatMapData = Hum.beatMap(result.notes);
     detectedTempo = beatMapData ? { bpm: beatMapData.bpm, offset: beatMapData.anchors[0].t } : result.tempo;
   }
+  autoGrid();
   applyTempo();
   applyLevel();
   showResultStatus();
 }
 
 let trimNote = '', autoMono = false;
+// 박 지도에서 16분음표 자리(…25, …75박)에 놓인 음이 15%를 넘으면 최소 음표를 16분으로 (사용자가 직접 바꾼 적 없을 때)
+let gridTouched = false, gridAuto = '';
+function autoGrid() {
+  gridAuto = '';
+  if (gridTouched || !beatMapData) return;
+  const A = beatMapData.anchors, odd = A.filter(a => Math.abs(a.b * 2 - Math.round(a.b * 2)) > 0.1).length;
+  const want = odd > 0.15 * A.length ? '4' : '2';
+  if ($('grid').value !== want) { $('grid').value = want; if (want === '4') gridAuto = ' · 빠른 음이 많아 최소 음표를 16분음표로 바꿈'; }
+}
 function showResultStatus() {
   const tempoMsg = detectedTempo && $('autoTempo').checked ? ` · 템포 ${beatMapData ? '약 ' : ''}${detectedTempo.bpm} BPM 자동 추정${beatMapData ? ' (빨라지고 느려지는 것 따라감)' : ''}` : '';
   setStatus((aiRaw ? `${aiRaw.length}개 AI 검출 → ${notes.length}개 정리`
     : original.length ? `${original.length}개 음표 검출` : '음표 검출 실패 · 녹음 음량과 분석 엔진을 확인하세요') + tempoMsg + trimNote
-    + (autoMono && sourceKind === 'mono' ? ' · 혼자 부른 소리라 단선율 분석으로 자동 전환함' : ''));
+    + (autoMono && sourceKind === 'mono' ? ' · 혼자 부른 소리라 단선율 분석으로 자동 전환함' : '') + gridAuto);
   $('monoHint').hidden = !(sourceKind === 'ai' && aiLine);
 }
 
@@ -1168,7 +1203,7 @@ function applyLevel() {
   const changes = edits.size + deleted.size;
   $('kidsKeyName').textContent = Theory.keyName(origKey) + (auto ? ' (자동 추정)' : '');
   $('kidsKeySel').value = $('key').value;
-  $('kidsKeyMove').textContent = $('kidsKeep').checked ? '· 원래 높이 그대로' : '→ ' + (key.minor ? '가단조(Am)' : '다장조(C)') + '로 옮김';
+  $('kidsKeyMove').textContent = ($('kidsKeep').checked ? '· 조 그대로' : '→ ' + (key.minor ? '가단조(Am)' : '다장조(C)') + '로 옮김') + (shift ? ` · 악보 높이 ${shift > 0 ? '+' : ''}${shift / 12}옥타브 (음역 → 실제 음역으로 바꿀 수 있어요)` : '');
   const octMsg = oct === 'auto' && shift ? ` (악보 읽기 좋은 높이로 자동 이동 · '음역'에서 '실제 음역'을 고르면 원래 높이)` : '';
   const unsure = notes.filter(n => n.unsure && !n.edited).length;
   $('keyinfo').innerHTML = `<small>${unsure ? `<b style="color:#e8590c">확인이 필요한 음 ${unsure}개</b>(점선 동그라미) · ` : ''}${kids ? '<b>어린이 악보</b>: 멜로디만 · 쉬운 리듬 · ' : ''}${keyShift ? `부른 조 ${Theory.keyName(sungKey)}에서 ${keyShift > 0 ? '+' : ''}${keyShift}반음 옮김 · ` : ''}원곡 ${Theory.keyName(origKey)}${auto ? ' (자동 추정, 틀릴 수 있음)' : ''} → 악보 ${Theory.keyName(outputKey)}`
@@ -1607,9 +1642,9 @@ function refreshPop() {
   $('epInput').placeholder = noteName(n.m) + ', 솔#4, 60';
   $('epReset').disabled = !n.edited;
   const hint = $('epHint');
-  if (Number.isFinite(n.dev) && Math.abs(n.dev) > 0.15 && !n.edited) {
+  if (Number.isFinite(n.dev) && (Math.abs(n.dev) > 0.15 || n.unsure) && !n.edited) {
     const up = n.dev > 0, c = Math.round(Math.abs(n.dev) * 100);
-    hint.textContent = `부른 높이는 이 음보다 ${c}센트 ${up ? '높았어요' : '낮았어요'}${Math.abs(n.dev) > UNSURE ? ` → ${up ? '▲' : '▼'} 반음 쪽일 수도 있어요` : ''}`;
+    hint.textContent = `부른 높이는 이 음보다 ${c}센트 ${up ? '높았어요' : '낮았어요'}${Math.abs(n.dev) > UNSURE ? ` → ${up ? '▲' : '▼'} 반음 쪽일 수도 있어요` : n.unsure ? ' · 조·음정 흐름에 맞춰 보정한 음이에요' : ''}`;
     hint.hidden = false;
   } else hint.hidden = true;
 }
@@ -1681,7 +1716,7 @@ function toMusicXML() {
   const grand = staves.length === 2, bpm = getBpm();
   let xml = '<?xml version="1.0" encoding="UTF-8"?>'
     + '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">'
-    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.22</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
+    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.23</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
   measures.forEach((staffPieces, i) => {
     xml += `<measure number="${i + 1}">`;
     if (i === 0) {
@@ -2024,7 +2059,8 @@ for (const id of ['kidsLH', 'kidsFinger', 'kidsColor']) $(id).onchange = render;
 $('kidsKeep').onchange = applyLevel;
 syncKidsUI();
 $('bpm').onchange = () => { $('bpm').value = getBpm(); if (detectedTempo && +$('bpm').value !== detectedTempo.bpm) $('autoTempo').checked = false; render(); };
-for (const id of ['meter', 'grid', 'staff', 'solfege']) $(id).onchange = render;
+for (const id of ['meter', 'staff', 'solfege']) $(id).onchange = render;
+$('grid').onchange = () => { gridTouched = true; render(); };
 $('restore').onclick = () => {
   $('level').value = 'original'; $('oct').value = 'auto'; $('transpose').value = '0'; $('key').value = 'auto';
   edits.clear(); deleted.clear();

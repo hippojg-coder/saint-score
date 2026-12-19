@@ -8,5 +8,15 @@
 - 사이트: https://hippojg-coder.github.io/saint-score/
 - AI 채보: [Spotify Basic Pitch](https://github.com/spotify/basic-pitch-ts) (Apache-2.0, `vendor/BASIC-PITCH-LICENSE.txt`)
 
+## 엔진 회귀시험
+
+정답을 아는 합성음(8분·16분음표, 반음계, 비브라토, 쉼표, 피아노 반복음, 약한 첫 음, 음정 쏠림, 박자 지도)으로 채보 엔진을 채점합니다.
+
+```
+node tests/engine.test.mjs
+```
+
+GitHub에 올릴 때마다 자동으로 실행됩니다.
+
 ---
 © 2026 김론론. All rights reserved. (Basic Pitch 관련 파일은 Apache-2.0, 글꼴 Pretendard·Noto Music은 SIL OFL 1.1)
