@@ -128,7 +128,7 @@
 <body>
 <header class="hero">
   <div style="position:relative;z-index:1">
-    <span class="pill">Saint Score 0.30 · 무료 공개</span>
+    <span class="pill">Saint Score 0.31 · 무료 공개</span>
     <h1>소리를 악보로,<br>쉽게 치는 악보까지<small>허밍·피아노·노래를 악보와 MIDI로</small></h1>
     <p>부르거나 쳐서 녹음하면 AI가 음을 찾아 악보로 적고, 아이도 칠 수 있는 쉬운 악보로 바꿔 줍니다.</p>
   </div>
@@ -927,17 +927,17 @@ const Arrange = (() => {
 
   // 어린이 오른손 음역: 낮은 솔(G3)~높은 도(C6), 덧줄 2개까지. 이보다 좁히면 멜로디 일부만 옥타브가 접혀 선율 모양이 깨짐
   const KID_LO = 55, KID_HI = 84;
-  // 이 음역에 가장 많은 음이 들어가는 옥타브 이동(반음 단위, 12의 배수)
+  // 옥타브 이동(12의 배수) 고르기: 음역 밖 음의 비율(%) + 접어야 할 만큼 먼 음(×3) + 높은음자리표 가운데(B4)에서 멜로디 중심까지의 거리
   function kidOctave(ms) {
-    let best = -Infinity, shift = 0;
+    let best = Infinity, shift = 0;
+    const med = [...ms].sort((a, b) => a - b)[ms.length >> 1];
     for (let k = -3; k <= 3; k++) {
-      const sh = 12 * k, inside = ms.filter(m => m + sh >= KID_LO && m + sh <= KID_HI).length;
-      const sc = inside - 0.01 * Math.abs([...ms].sort((a, b) => a - b)[ms.length >> 1] + sh - 69);
-      if (sc > best) { best = sc; shift = sh; }
+      const sh = 12 * k, out = ms.filter(m => m + sh < KID_LO || m + sh > KID_HI).length, far = ms.filter(m => m + sh < KID_LO - 4 || m + sh > KID_HI + 4).length;
+      const cost = 100 * out / ms.length + 300 * far / ms.length + Math.abs(med + sh - 71);
+      if (cost < best) { best = cost; shift = sh; }
     }
     return shift;
   }
-  // 음역을 조금(4반음 이내) 벗어난 음은 그대로 둠(덧줄 몇 개): 한 음만 옥타브를 접으면 선율 방향이 뒤집히기 때문. 그보다 멀면 접음
   const kidFold = m => { while (m < KID_LO - 4) m += 12; while (m > KID_HI + 4) m -= 12; return m; };
 
   return { transform, fixJumps, skyline, kidOctave, kidFold };
@@ -1840,7 +1840,7 @@ function toMusicXML() {
   const grand = staves.length === 2, bpm = getBpm();
   let xml = '<?xml version="1.0" encoding="UTF-8"?>'
     + '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">'
-    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.30</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
+    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.31</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
   measures.forEach((staffPieces, i) => {
     xml += `<measure number="${i + 1}">`;
     if (i === 0) {

@@ -145,7 +145,9 @@ for (const [file, name] of [['canon-ai-notes.json', '캐논 변주'], ['simple-m
   let same = 0, tot = 0;
   for (let i = 1; i < mel.length; i++) { const a = Math.sign(mel[i].m - mel[i - 1].m), b = Math.sign(kid[i] - kid[i - 1]); if (a) { tot++; if (a === b) same++; } }
   const folded = mel.filter((n, i) => kid[i] !== n.m + sh).length;
+  const kmed = [...kid].sort((a, b) => a - b)[kid.length >> 1];
   check(`어린이 음역 맞추기 후 선율 방향 유지 (${name})`, same / tot >= 0.97, `방향 일치 ${(100 * same / tot).toFixed(1)}%, 옥타브 접힌 음 ${folded}/${mel.length}`);
+  check(`어린이 멜로디 중심이 높은음자리표 안 (${name})`, kmed >= 64 && kmed <= 79, `중심 음 ${nm(kmed)} (E4~G5 사이여야 함)`);
 }
 
 // 음정 보정 정직성: 보정으로 바뀐 음(단순 반올림과 다른 음)은 모두 '확인 필요'로 표시돼야 함
