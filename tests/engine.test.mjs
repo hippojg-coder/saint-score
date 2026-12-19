@@ -88,6 +88,28 @@ for (const [name, dur, n, beats] of [['박자 지도: 16분음표 16개 = 4박',
   check('박자 지도: 4분음표 곡(133 BPM)은 정박으로', Math.abs(map.bpm - 133.3) < 3 && offGrid === 0, `템포 ${map.bpm}, 정박이 아닌 음 ${offGrid}개`);
 }
 
+// 단순한 멜로디(8분·4분·2분)를 사람처럼 박자를 흔들어 불러도 16분음표로 적지 않아야 함
+{
+  let seed = 3; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5);
+  const RH = [1, 1, 0.5, 0.5, 1, 1, 1, 2, 0.5, 0.5, 0.5, 0.5, 1, 1, 1, 0.5, 0.5, 2, 1, 1, 1, 1, 0.5, 0.5, 1, 2], bad = [];
+  for (const bpm of [70, 90, 110, 130]) for (const jit of [0.03, 0.06, 0.08]) {
+    if (bpm >= 130 && jit > 0.06) continue; // 130 BPM에서 ±0.08초는 8분음표 길이의 1/3 넘게 흔들린 것 → 사람도 구분 어려움
+    let t = 0.4; const beat = 60 / bpm, ns = [];
+    for (const d of RH) { const st = t + rnd() * 2 * jit; ns.push({ start: st, end: st + d * beat * 0.85, pitch: 60 }); t += d * beat; }
+    const map = Hum.beatMap(ns), odd = map.anchors.filter(a => Math.abs(a.b * 2 - Math.round(a.b * 2)) > 0.1).length;
+    if (odd > 1) bad.push(`${bpm}BPM ±${jit}s: 16분 자리 ${odd}개(템포 ${map.bpm})`);
+  }
+  check('박자를 흔들어 부른 단순 멜로디 11가지에 16분음표 없음', bad.length === 0, bad.length ? bad.join(', ') : '11/11');
+}
+
+// 점점 빨라지는 노래(90→115 BPM, +28%, 8분음표 32개)도 박자를 따라가야 함. 참고: +35% 넘게 급히 빨라지면 아직 반 박 어긋날 수 있음
+{
+  const ns = []; let t = 0.4;
+  for (let i = 0; i < 32; i++) { const bpm = 90 + 25 * i / 31, d = 30 / bpm; ns.push({ start: t, end: t + d * 0.9, pitch: 60 }); t += d; }
+  const map = Hum.beatMap(ns), span = map.anchors[31].b - map.anchors[0].b, odd = map.anchors.filter(a => Math.abs(a.b * 2 - Math.round(a.b * 2)) > 0.1).length;
+  check('점점 빨라지는 노래 따라가기 (90→115 BPM)', Math.abs(span - 15.5) < 0.6 && odd === 0, `${span.toFixed(2)}박 (정답 15.5), 16분 자리 ${odd}개`);
+}
+
 // 음정 보정 정직성: 보정으로 바뀐 음(단순 반올림과 다른 음)은 모두 '확인 필요'로 표시돼야 함
 {
   const r = await run(synth([60, 62, 64, 65, 67, 69, 71, 72].map((m, i) => ({ m, s: 0.4 + i * 0.4, d: 0.35, cents: [0, 45, -40, 10, -48, 30, 46, -20][i] }))));

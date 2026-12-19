@@ -128,7 +128,7 @@
 <body>
 <header class="hero">
   <div style="position:relative;z-index:1">
-    <span class="pill">Saint Score 0.24 · 무료 공개</span>
+    <span class="pill">Saint Score 0.25 · 무료 공개</span>
     <h1>소리를 악보로,<br>쉽게 치는 악보까지<small>허밍·피아노·노래를 악보와 MIDI로</small></h1>
     <p>부르거나 쳐서 녹음하면 AI가 음을 찾아 악보로 적고, 아이도 칠 수 있는 쉬운 악보로 바꿔 줍니다.</p>
   </div>
@@ -629,9 +629,9 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
     const on = notes.map(n => n.start), w = notes.map(n => Math.min(1.5, (n.end - n.start) / 0.3) + 0.3);
     if (on.length < 4) return null;
     const wsum = w.reduce((a, b) => a + b, 0);
-    let best = null;
-    for (let bpm = minBpm; bpm <= maxBpm; bpm += 0.5) {
+    const at = bpm => { // 이 템포에서 가장 잘 맞는 첫 박 위치와 점수
       const sub = 30 / bpm, s16 = sub / 2; // 8분·16분음표 길이
+      let best = null;
       for (let ph = 0; ph < 16; ph++) {
         const off = on[0] + (ph / 16 - 0.5) * sub * 0.5;
         let err = 0, onBeat = 0, odd = 0;
@@ -641,19 +641,25 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
           if (((r % 4) + 4) % 4 === 0) onBeat += w[i];  // 정박 (주의: 이 엔진의 mod()는 12로 나누는 전용 함수)
           if (((r % 2) + 2) % 2 === 1) odd += w[i];     // 16분 자리
         });
-        const score = err / wsum * 4 + 0.3 * odd / wsum - 0.25 * onBeat / wsum + 0.15 * Math.log2(bpm / center) ** 2;
-        if (!best || score < best.score) best = { score, bpm, offset: off };
+        const score = err / wsum * 4 + 0.6 * odd / wsum - 0.25 * onBeat / wsum + 0.15 * Math.log2(bpm / center) ** 2; // 16분 자리 벌점: 단순한 곡이 16분으로 읽히지 않게
+        if (!best || score < best.score) best = { score, bpm, offset: off, odd: odd / wsum };
       }
-    }
+      return best;
+    };
+    let best = null;
+    for (let bpm = minBpm; bpm <= maxBpm; bpm += 0.5) { const r = at(bpm); if (!best || r.score < best.score) best = r; }
+    // 반 템포 실수: 16분 자리 음이 많은데, 두 배 템포에서는 그 음들이 8분 자리에 들어맞으면 두 배 템포가 맞음
+    if (best.odd > 0.08 && best.bpm * 2 <= 200) { const dbl = at(best.bpm * 2); if (dbl.odd < 0.5 * best.odd) best = dbl; }
     const beat = 60 / best.bpm; // 격자 원점이 첫 음보다 뒤면 한 박씩 당김
     while (best.offset > on[0] + beat * 0.25) best.offset -= beat;
     return best;
   }
 
+
   // ---------- 6. 템포 변화 추적 (박 지도) ----------
   // 시작점 12개 정도의 구간마다 템포를 맞추고(앞 구간 템포의 ±12% 안), 구간 절반씩 앞으로 이동.
   // 반환: { anchors: [{t: 초, b: 4분음표 단위 박}], bpm: 대표 템포 }. 첫 음 = 0박 기준
-  function beatMap(notes, { win = 12, range = 0.12, smooth = 0.6, shifts = [0, 0.5, -0.5] } = {}) {
+  function beatMap(notes, { win = 12, range = 0.12, smooth = 3, shifts = [0, 0.5, -0.5] } = {}) {
     const on = [], w = [];
     for (const n of [...notes].sort((a, b) => a.start - b.start)) {
       const wt = Math.min(1.5, (n.end - n.start) / 0.3) + 0.3;
@@ -680,15 +686,19 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
             if (Number.isInteger(B[a] + shift + r / 4)) onBeat += w[i];
             if (!Number.isInteger((B[a] + shift) * 2 + r / 2)) odd += w[i];
           }
-          const score = err / ws * 4 + 0.3 * odd / ws - 0.25 * onBeat / ws + smooth * Math.log(c / bpm) ** 2 + (shift ? 0.08 : 0);
+          const score = err / ws * 4 + 0.6 * odd / ws - 0.25 * onBeat / ws + smooth * Math.log(c / bpm) ** 2 + (shift ? 0.08 : 0);
           if (!best || score < best.score) best = { score, c, shift };
         }
       }
       bpm = best.c; sub = 15 / bpm; bpms.push(bpm);
       const base = B[a] + best.shift;
       const last = end === on.length - 1 ? end : a + Math.max(1, Math.floor(win / 2));
+      // 기준점 보정: 구간 첫 음 하나가 아니라 구간 전체 음들의 평균 어긋남을 기준으로 (첫 음의 박자 흔들림이 뒤 음 전체에 번지지 않게)
+      const res = []; for (let i = a + 1; i <= end; i++) { const v = (on[i] - on[a]) / (2 * sub); res.push(v - Math.round(v)); }
+      const delta = res.length >= 3 ? median(res) : 0;
       for (let i = a + 1; i <= last; i++) {
-        let b = base + Math.round((on[i] - on[a]) / sub) / 4;
+        const u8 = (on[i] - on[a]) / (2 * sub) - delta, r8 = Math.round(u8);
+        let b = base + (Math.abs(u8 - r8) < 0.34 ? r8 / 2 : Math.round(u8 * 2) / 4); // 8분 자리에 가까우면 8분 (사람의 박자 흔들림)
         if (b <= B[i - 1]) b = B[i - 1] + 0.25; // 같은 자리에 두 음이 몰리면 다음 16분으로
         B[i] = b;
       }
@@ -1263,7 +1273,7 @@ const Kids = (() => {
       let s = r.s;
       const beat = Math.round(s / g) * g;
       if ((!prev || beat > prev.s) && nextS >= beat + 1) s = beat;
-      if (prev && s <= prev.s) return; // 같은 자리에 두 음이면 앞 음만
+      if (prev && s <= prev.s) { if (r.e > prev.s + 1 || (src[i + 1]?.s ?? Infinity) > prev.s + 1) s = prev.s + 1; else return; } // 같은 칸에 몰리면 다음 칸으로 (멜로디 보존)
       out.push({ ...r, s });
     });
     out.forEach((r, i) => {
@@ -1400,8 +1410,8 @@ function buildScore() {
   // (같은 칸에 몰리면 음이 지워지거나 화음처럼 겹치므로). 어린이 모드도 멜로디를 지우지 않도록 같은 규칙
   const ons = [];
   for (const n of [...notes].sort((a, b) => a.start - b.start)) if (!ons.length || n.start - ons[ons.length - 1] > 0.05) ons.push(n.start);
-  const crowded = ons.some((t, i) => i && Math.round(posAt(t, 2)) === Math.round(posAt(ons[i - 1], 2)));
-  const autoG = crowded ? 4 : 2;
+  const clashes = ons.filter((t, i) => i && Math.round(posAt(t, 2)) === Math.round(posAt(ons[i - 1], 2))).length;
+  const autoG = clashes >= Math.max(2, 0.1 * ons.length) ? 4 : 2; // 가끔 몰리는 음은 다음 8분 칸으로 밀고, 잦을 때만 16분
   $('grid').options[0].text = `자동 (${autoG === 4 ? '16분' : '8분'}음표)`;
   const g = kids || $('grid').value === 'auto' ? autoG : +$('grid').value, beats = +$('meter').value, measureLen = beats * g;
   const ms = notes.map(n => n.m);
@@ -1779,7 +1789,7 @@ function toMusicXML() {
   const grand = staves.length === 2, bpm = getBpm();
   let xml = '<?xml version="1.0" encoding="UTF-8"?>'
     + '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">'
-    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.24</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
+    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.25</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
   measures.forEach((staffPieces, i) => {
     xml += `<measure number="${i + 1}">`;
     if (i === 0) {
