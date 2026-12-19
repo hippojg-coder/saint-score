@@ -5,6 +5,9 @@ const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const a = html.indexOf('(function (root) {'), b = html.indexOf('})(globalThis);') + 15;
 new Function(html.slice(a, b))();
 const Hum = globalThis.Hum, SR = 16000;
+// 편곡(멜로디 추출) 모듈도 index.html에서 그대로 불러옴
+const ar0 = html.indexOf('const Arrange = (() => {'), ar1 = html.indexOf('})();', ar0) + 5;
+const Arrange = new Function(html.slice(ar0, ar1).replace('const Arrange =', 'return'))();
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const nm = m => NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
 
@@ -108,6 +111,21 @@ for (const [name, dur, n, beats] of [['박자 지도: 16분음표 16개 = 4박',
   for (let i = 0; i < 32; i++) { const bpm = 90 + 25 * i / 31, d = 30 / bpm; ns.push({ start: t, end: t + d * 0.9, pitch: 60 }); t += d; }
   const map = Hum.beatMap(ns), span = map.anchors[31].b - map.anchors[0].b, odd = map.anchors.filter(a => Math.abs(a.b * 2 - Math.round(a.b * 2)) > 0.1).length;
   check('점점 빨라지는 노래 따라가기 (90→115 BPM)', Math.abs(span - 15.5) < 0.6 && odd === 0, `${span.toFixed(2)}박 (정답 15.5), 16분 자리 ${odd}개`);
+}
+
+// 실제 피아노 곡(여러 성부): 어린이 멜로디가 맨 위 성부를 따라가고, 성부 사이를 오가지 않아야 함
+{
+  const fx = JSON.parse(fs.readFileSync(new URL('./fixtures/canon-ai-notes.json', import.meta.url), 'utf8'));
+  const raw = fx.notes.map(([m, start, end, c]) => ({ m, start, end, c }));
+  const mel = Arrange.fixJumps(Arrange.transform(raw, { level: 'beginner1', filter: true, line: false }));
+  const leaps = mel.slice(1).map((n, i) => Math.abs(n.m - mel[i].m)), big = leaps.filter(l => l >= 7).length / leaps.length;
+  const overlap = mel.slice(1).filter((n, i) => n.start < mel[i].end - 0.01).length;
+  const perSec = mel.length / 169;
+  check('피아노 곡 멜로디: 큰 도약 20% 미만, 겹침 없음, 초당 1.5~3음', big < 0.2 && overlap === 0 && perSec > 1.5 && perSec < 3, `${mel.length}음, 7반음 이상 도약 ${(big * 100).toFixed(0)}%, 겹침 ${overlap}, 초당 ${perSec.toFixed(2)}음`);
+  // 앱과 같은 방식: 여러 성부 음원은 전체 음으로 고정 템포를 잡고 그 격자에 맞춤 → 8분 격자에서 멜로디 음이 같은 칸에 몰리는 비율
+  const tp = Hum.tempo(raw), tm = Hum.tempo(mel), e8 = 30 / tp.bpm;
+  const slots = mel.map(n => Math.round((n.start - tp.offset) / e8)), clash = slots.filter((v, i) => i && v === slots[i - 1]).length / mel.length;
+  check('피아노 곡 템포 약 128 BPM(전체·멜로디 모두), 8분 격자 충돌 10% 미만', Math.abs(tp.bpm - 128) < 6 && Math.abs(tm.bpm - 128) < 6 && clash < 0.1, `전체 ${tp.bpm} / 멜로디 ${tm.bpm} BPM, 8분 칸 충돌 ${(clash * 100).toFixed(1)}%`);
 }
 
 // 음정 보정 정직성: 보정으로 바뀐 음(단순 반올림과 다른 음)은 모두 '확인 필요'로 표시돼야 함
