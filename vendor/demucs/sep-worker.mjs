@@ -76,9 +76,11 @@ self.onmessage = async ({ data }) => {
     status('보컬 분리 중 0%' + slow);
     const { left: L, right: R } = data;
     const out = await proc.separate(L, R);
-    const n = L.length, v = new Float32Array(n); let ev = 0, et = 0;
-    for (let i = 0; i < n; i++) { v[i] = (out.vocals.left[i] + out.vocals.right[i]) / 2; ev += v[i] * v[i]; const m = (L[i] + R[i]) / 2; et += m * m; }
-    self.postMessage({ type: 'done', vocals: v, share: et > 0 ? ev / et : 0, backend }, [v.buffer]);
+    const n = L.length, mono = st => { const x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = (st.left[i] + st.right[i]) / 2; return x; };
+    const vocals = mono(out.vocals), bass = mono(out.bass), other = mono(out.other), drums = mono(out.drums);
+    let ev = 0, et = 0;
+    for (let i = 0; i < n; i++) { ev += vocals[i] * vocals[i]; const m = (L[i] + R[i]) / 2; et += m * m; }
+    self.postMessage({ type: 'done', vocals, bass, other, drums, share: et > 0 ? ev / et : 0, backend }, [vocals.buffer, bass.buffer, other.buffer, drums.buffer]);
   } catch (e) { self.postMessage({ type: 'error', message: e?.message || String(e) }); }
   busy = false;
 };

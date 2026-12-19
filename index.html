@@ -133,7 +133,7 @@
 <body>
 <header class="hero">
   <div style="position:relative;z-index:1">
-    <span class="pill">Saint Score 0.36 · 무료 공개</span>
+    <span class="pill">Saint Score 0.37 · 무료 공개</span>
     <h1>소리를 악보로,<br>쉽게 치는 악보까지<small>허밍·피아노·노래를 악보와 MIDI로</small></h1>
     <p>부르거나 쳐서 녹음하면 AI가 음을 찾아 악보로 적고, 아이도 칠 수 있는 쉬운 악보로 바꿔 줍니다.</p>
   </div>
@@ -786,9 +786,13 @@ const Theory = (() => {
 
   // Krumhansl-Schmuckler 조성 추정
   // rel을 주면 그 음계의 장조/나란한 단조 중에서만 고름
-  function infer(notes, rel = null) {
+  function infer(notes, rel = null, extra = null) {
     const h = Array(12).fill(0);
     for (const n of notes) h[mod(n.m)] += Math.max(0.01, n.end - n.start);
+    if (extra) { // 가요 모드: 반주 화음의 음이름 세기도 멜로디와 같은 무게로 더함 (멜로디만으로는 조를 헷갈리기 쉬움)
+      const mn = Math.min(...extra), ex = extra.map(v => v - mn), es = ex.reduce((a, b) => a + b, 0), hs = h.reduce((a, b) => a + b, 0) || 1;
+      if (es > 0) ex.forEach((v, i) => { h[i] += v / es * hs; });
+    }
     const sum = h.reduce((a, b) => a + b, 0);
     if (!sum) return { tonic: 0, minor: false, margin: 0 };
     // 곡은 대개 으뜸음으로 끝나고, 가장 길게 머무는 음도 으뜸음인 경우가 많음 → 그 음을 으뜸음으로 하는 조에 가산점
@@ -1107,8 +1111,8 @@ const assignIds = (list, prefix) => list.forEach((n, i) => { n.id = prefix + i; 
  * 6. 분석 엔진
  * ===================================================================== */
 let aiModelPromise = null;
-async function aiTranscribe(buf, id) {
-  const status = t => { if (id !== generation) throw Error('분석 취소'); setStatus(t); };
+async function aiTranscribe(buf, id, what = '') {
+  const status = t => { if (id !== generation) throw Error('분석 취소'); setStatus(what + t); };
   status('Basic Pitch AI 모듈 및 모델 불러오는 중…');
   if (!aiModelPromise) {
     aiModelPromise = import(BP_MODULE_URL)
@@ -1149,7 +1153,7 @@ async function vocalSeparate(buf, id) {
   vocalURL = URL.createObjectURL(new Blob([wavOf(r.vocals)], { type: 'audio/wav' }));
   $('vocalAudio').src = vocalURL; $('vocalBox').hidden = false;
   $('audioLabel').textContent = '원곡'; $('audioSub').textContent = '올린 파일 그대로 (노래 + 반주)';
-  return r.vocals;
+  return r;
 }
 function wavOf(b) { // AudioBuffer(모노) → 16비트 WAV
   const x = b.getChannelData(0), n = x.length, v = new DataView(new ArrayBuffer(44 + n * 2));
@@ -1158,6 +1162,16 @@ function wavOf(b) { // AudioBuffer(모노) → 16비트 WAV
   v.setUint32(24, b.sampleRate, true); v.setUint32(28, b.sampleRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
   for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x[i])) * 32767, true);
   return v.buffer;
+}
+
+// 왼손 반주용: 베이스(두 배 무게)+기타 악기 소리를 11,025Hz로 섞어 크로마 계산
+async function accChroma(st) {
+  const rate = 11025, off = new OfflineAudioContext(1, Math.ceil(st.bass.duration * rate), rate);
+  for (const [b, gain] of [[st.bass, 2], [st.other, 1]]) {
+    const src = off.createBufferSource(), gn = off.createGain(); gn.gain.value = gain;
+    src.buffer = b; src.connect(gn).connect(off.destination); src.start();
+  }
+  return Accomp.chroma((await off.startRendering()).getChannelData(0), rate);
 }
 
 async function monoTranscribe(buf, id) {
@@ -1259,10 +1273,12 @@ async function analyze(buf, id = generation, forced = null) {
   $('vocalHint').hidden = true;
   try {
     if (mode === 'vocal') { // 보컬만 뽑은 뒤 AI로 채보 (분리된 보컬에서는 단선율 추적보다 AI가 옥타브를 덜 틀림)
-      const vb = await vocalSeparate(buf, id);
+      const st = await vocalSeparate(buf, id);
       if (vocalShare < 0.01) { if (id === generation) setStatus('보컬이 거의 없는 음원이에요. 반주곡·연주곡이면 분석 방식을 \'AI\'로 골라 주세요.'); return; }
-      result = await aiTranscribe(vb, id);
-    } else result = mode === 'ai' ? await aiTranscribe(buf, id) : await monoTranscribe(buf, id);
+      result = await aiTranscribe(st.vocals, id);
+      setStatus('반주 화음과 박자 찾는 중…');
+      accomp = { chroma: await accChroma(st), tempo: Accomp.drumTempo(st.drums, st.rate) };
+    } else { accomp = null; result = mode === 'ai' ? await aiTranscribe(buf, id) : await monoTranscribe(buf, id); }
   } catch (e) {
     if (id === generation && e.message !== '분석 취소') setStatus((mode === 'vocal' ? '보컬 분리 실패: ' : mode === 'ai' ? 'AI 분석 실패: ' : '음원 분석 실패: ') + e.message);
     return;
@@ -1275,6 +1291,7 @@ async function analyze(buf, id = generation, forced = null) {
     assignIds(result, 'a');
     sourceKind = 'ai'; aiRaw = result; monoRaw = null;
     setupAi();
+    if (vocalMode && accomp?.tempo) { beatMapData = null; detectedTempo = { bpm: accomp.tempo.bpm, offset: accomp.tempo.offset }; } // 드럼으로 찾은 템포가 노래 음표로 찾은 것보다 정확
     if (aiLine && sel !== 'ai' && !vocalMode) { // 혼자 부른 소리: AI는 배음을 따로 잡으므로 단선율로 다시 (사용자가 AI를 직접 고른 경우 제외)
       autoMono = true;
       return analyze(buf, id, 'mono');
@@ -1290,7 +1307,7 @@ async function analyze(buf, id = generation, forced = null) {
   showResultStatus();
 }
 
-let trimNote = '', autoMono = false, vocalMode = false;
+let trimNote = '', autoMono = false, vocalMode = false, accomp = null, accShift = 0;
 function showResultStatus() {
   const tempoMsg = detectedTempo && $('autoTempo').checked ? ` · 템포 ${beatMapData ? '약 ' : ''}${detectedTempo.bpm} BPM 자동 추정${beatMapData ? ' (빨라지고 느려지는 것 따라감)' : ''}` : '';
   setStatus((aiRaw ? `${aiRaw.length}개 AI 검출 → ${notes.length}개 정리`
@@ -1316,7 +1333,7 @@ function reanalyze() { if (lastBuffer) { generation++; analyze(lastBuffer, gener
 function resetSource(label) {
   generation++;
   aiRaw = null; monoRaw = null; lastBuffer = null; original = []; notes = []; sourceKind = null;
-  detectedTempo = null; timeOffset = 0; aiLine = false; beatMapData = null; trimNote = ''; autoMono = false; vocalMode = false;
+  detectedTempo = null; timeOffset = 0; aiLine = false; beatMapData = null; trimNote = ''; autoMono = false; vocalMode = false; accomp = null;
   $('monoHint').hidden = true; $('vocalHint').hidden = true; $('vocalBox').hidden = true;
   $('vocalAudio').removeAttribute('src');
   $('audioLabel').textContent = '올린 음원'; $('audioSub').textContent = '';
@@ -1379,7 +1396,8 @@ function applyLevel() {
   const line = sourceKind === 'mono' || (sourceKind === 'ai' && aiLine);
   const auto = $('key').value === 'auto';
   // 단선율 보정 결과는 이미 한 음계에 맞춰져 있으므로 그 음계 안에서 장/단조만 판단
-  const sungKey = Theory.infer(original, sourceKind === 'mono' && $('correct').checked ? monoRel : null);
+  const accTotal = vocalMode && accomp?.chroma.frames.length ? accomp.chroma.frames.reduce((t, c) => t.map((v, i) => v + c[i]), Array(12).fill(0)) : null;
+  const sungKey = Theory.infer(original, sourceKind === 'mono' && $('correct').checked ? monoRel : null, accTotal);
   let key = sungKey, keyShift = 0;
   if (!auto) {
     const [tonic, minor] = $('key').value.split(',').map(Number);
@@ -1416,13 +1434,14 @@ function applyLevel() {
     return { ...n, baseM, m: clamp(baseM + (edits.get(n.id) || 0), 0, 127), edited: edits.has(n.id) };
   });
   outputKey = { tonic: mod(key.tonic + transpose), minor: key.minor };
+  accShift = allShift + transpose; // 가요 반주(베이스)도 멜로디와 같은 만큼 조옮김
   const changes = edits.size + deleted.size;
   $('kidsKeyName').textContent = Theory.keyName(origKey) + (auto ? ' (자동 추정)' : '');
   $('kidsKeySel').value = $('key').value;
   $('kidsKeyMove').textContent = ($('kidsKeep').checked ? '· 조 그대로' : '→ ' + (key.minor ? '가단조(Am)' : '다장조(C)') + '로 옮김') + (shift ? ` · 악보 높이 ${shift > 0 ? '+' : ''}${shift / 12}옥타브 (음역 → 실제 음역으로 바꿀 수 있어요)` : '');
   const octMsg = oct === 'auto' && shift ? ` (악보 읽기 좋은 높이로 자동 이동 · '음역'에서 '실제 음역'을 고르면 원래 높이)` : '';
   const unsure = notes.filter(n => n.unsure && !n.edited).length;
-  $('keyinfo').innerHTML = `<small>${unsure ? `<b style="color:#e8590c">확인이 필요한 음 ${unsure}개</b>(점선 동그라미) · ` : ''}${kids ? '<b>어린이 악보</b>: 멜로디만 · 쉬운 리듬 · ' : ''}${keyShift ? `부른 조 ${Theory.keyName(sungKey)}에서 ${keyShift > 0 ? '+' : ''}${keyShift}반음 옮김 · ` : ''}원곡 ${Theory.keyName(origKey)}${auto ? ' (자동 추정, 틀릴 수 있음)' : ''} → 악보 ${Theory.keyName(outputKey)}`
+  $('keyinfo').innerHTML = `<small>${unsure ? `<b style="color:#e8590c">확인이 필요한 음 ${unsure}개</b>(점선 동그라미) · ` : ''}${kids ? `<b>어린이 악보</b>: ${vocalMode && accomp && $('kidsLH').checked ? '멜로디 + 원곡 반주 화음으로 만든 왼손' : '멜로디만'} · 쉬운 리듬 · ` : vocalMode && accomp ? '왼손: 원곡에서 뽑은 반주(베이스·악기)의 화음으로 만듦 · ' : ''}${keyShift ? `부른 조 ${Theory.keyName(sungKey)}에서 ${keyShift > 0 ? '+' : ''}${keyShift}반음 옮김 · ` : ''}원곡 ${Theory.keyName(origKey)}${auto ? ' (자동 추정, 틀릴 수 있음)' : ''} → 악보 ${Theory.keyName(outputKey)}`
     + ` · 조옮김 ${transpose}반음 · 음역 ${shift / 12}옥타브${octMsg}${changes ? ` · 직접 수정 ${changes}개` : ''}</small>`;
   render();
 }
@@ -1569,6 +1588,99 @@ function sliceMeasure(rows, a, b, g, beats, ctx) {
   return pieces;
 }
 
+
+/* =====================================================================
+ * 8.6 가요 모드 반주: 분리된 드럼으로 템포, 베이스로 왼손
+ * ===================================================================== */
+const Accomp = (() => {
+  const md = n => ((n % 12) + 12) % 12;
+  // 드럼 소리의 '쿵·짝' 시작 세기(10ms 단위)로 템포와 첫 박 위치 찾기
+  function drumTempo(x, rate) {
+    const hop = Math.round(rate / 100), n = Math.floor(x.length / hop);
+    if (n < 400) return null;
+    const env = new Float32Array(n);
+    let prev = 0;
+    for (let i = 0; i < n; i++) {
+      let e = 0; for (let j = i * hop; j < (i + 1) * hop; j++) e += x[j] * x[j];
+      const l = Math.log(1e-6 + e / hop); env[i] = Math.max(0, l - prev); prev = l;
+    }
+    const mean = env.reduce((a, v) => a + v, 0) / n;
+    for (let i = 0; i < n; i++) env[i] -= mean;
+    const acf = lag => { let a = 0; for (let i = lag; i < n; i++) a += env[i] * env[i - lag]; return a / (n - lag); };
+    const a0 = acf(0) || 1;
+    let best = null;
+    for (let bpm = 70; bpm <= 180; bpm += 0.5) {
+      const L = 6000 / bpm, at = l => { const f = Math.floor(l), r = l - f; return acf(f) * (1 - r) + acf(f + 1) * r; };
+      const v = (at(L) + 0.5 * at(2 * L) + 0.25 * at(4 * L)) / a0 - 0.15 * Math.abs(Math.log2(bpm / 120)); // 박·두 박·한 마디 반복, 너무 느리거나 빠른 템포는 약간 덜 선호
+      if (!best || v > best.v) best = { bpm, v };
+    }
+    if (!best || best.v < 0.05) return null;
+    const L = 6000 / best.bpm;
+    let off = 0, ov = -Infinity;
+    for (let o = 0; o < L; o++) { let v = 0; for (let t = o; t < n; t += L) v += env[Math.round(t)] || 0; if (v > ov) { ov = v; off = o; } }
+    return { bpm: Math.round(best.bpm), offset: off / 100, strength: best.v };
+  }
+  // 반주(베이스+기타 악기) 소리의 음이름 세기(크로마). 11,025Hz 소리에서 0.09초마다 12칸
+  function fft(re, im) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+    for (let len = 2; len <= n; len <<= 1) {
+      const a = -2 * Math.PI / len, wr = Math.cos(a), wi = Math.sin(a);
+      for (let i = 0; i < n; i += len) { let cr = 1, ci = 0;
+        for (let k = 0; k < len / 2; k++) { const u = i + k, v = u + len / 2, tr = re[v] * cr - im[v] * ci, ti = re[v] * ci + im[v] * cr;
+          re[v] = re[u] - tr; im[v] = im[u] - ti; re[u] += tr; im[u] += ti; const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr; } }
+    }
+  }
+  function chroma(x, rate) {
+    const N = 2048, hop = 1024, win = new Float32Array(N).map((_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
+    const pcOf = new Int8Array(N / 2).fill(-1);
+    for (let k = 1; k < N / 2; k++) { const f = k * rate / N; if (f >= 55 && f <= 1800) pcOf[k] = md(Math.round(69 + 12 * Math.log2(f / 440))); }
+    const frames = [], re = new Float64Array(N), im = new Float64Array(N);
+    for (let i = 0; i + N <= x.length; i += hop) {
+      for (let j = 0; j < N; j++) { re[j] = x[i + j] * win[j]; im[j] = 0; }
+      fft(re, im);
+      const c = new Float32Array(12);
+      for (let k = 1; k < N / 2; k++) if (pcOf[k] >= 0) c[pcOf[k]] += Math.log1p(100 * Math.hypot(re[k], im[k]));
+      frames.push(c);
+    }
+    return { hop: hop / rate, win: N / rate, frames };
+  }
+  // 구간 크로마에 가장 잘 맞는 3화음 (장·단). 조 안의 화음을 조금 더 선호. 소리가 거의 없으면 null
+  const TRI = []; for (let r = 0; r < 12; r++) TRI.push({ root: r, tri: [r, md(r + 4), md(r + 7)] }, { root: r, tri: [r, md(r + 3), md(r + 7)] });
+  function chordOf(c, ctx) {
+    const tot = c.reduce((a, v) => a + v, 0);
+    if (tot <= 0) return null;
+    const sc = (ctx.minor ? [0, 2, 3, 5, 7, 8, 10, 11] : [0, 2, 4, 5, 7, 9, 11]).map(x => md(ctx.tonic + x));
+    let best = null;
+    for (const t of TRI) {
+      let v = 0; for (let k = 0; k < 12; k++) v += t.tri.includes(k) ? c[k] * (k === t.root ? 1.15 : 1) : -0.45 * c[k];
+      if (t.tri.every(p => sc.includes(p))) v += 0.08 * tot;
+      if (!best || v > best.v) best = { ...t, v };
+    }
+    return best.v > 0 ? best : null;
+  }
+  const low = pc => 43 + md(pc - 7);                                   // 왼손 뿌리음: 낮은음자리표 안(G2~F#3), 덧줄 없이
+  const chordAbove = tri => tri.map(pc => 50 + md(pc - 2));             // 짝: 화음 세 음을 D3~C#4 안에 모아서
+  // 왼손 만들기. spanChroma(a,b): 격자 구간[a,b)의 크로마(조옮김 반영). style: 'root'(마디마다 뿌리음 하나) | 'kung'(두 박마다 쿵짝)
+  function leftHand(spanChroma, nMeasures, measureLen, beats, g, ctx, style) {
+    const out = []; let last = null;
+    for (let i = 0; i < nMeasures; i++) {
+      const a = i * measureLen, step = style === 'root' ? beats : beats % 2 === 0 ? 2 : beats;
+      for (let b = 0; b < beats; b += step) {
+        const s0 = a + b * g, ch = chordOf(spanChroma(s0, s0 + step * g), ctx) ?? last;
+        if (!ch) continue;
+        last = ch;
+        if (style === 'root') { out.push({ id: `B${i}_${b}`, m: low(ch.root), s: s0, e: s0 + step * g, staff: 1, lh: true }); continue; }
+        out.push({ id: `B${i}_${b}`, m: low(ch.root), s: s0, e: s0 + g, staff: 1, lh: true });              // 쿵
+        for (let k = 1; k < step; k++) for (const m of chordAbove(ch.tri))                           // 짝
+          out.push({ id: `C${i}_${b + k}_${m}`, m, s: s0 + k * g, e: s0 + (k + 1) * g, staff: 1, lh: true });
+      }
+    }
+    return out;
+  }
+  return { drumTempo, chroma, chordOf, leftHand };
+})();
+
 function buildScore() {
   const kids = $('kids').checked;
   const line = sourceKind === 'mono' || (sourceKind === 'ai' && aiLine); // 한 줄 선율(허밍·혼자 부른 노래)
@@ -1583,7 +1695,10 @@ function buildScore() {
   $('grid').options[0].text = `자동 (${autoG === 4 ? '16분' : '8분'}음표)`;
   const g = $('grid').value === 'auto' ? autoG : +$('grid').value, beats = +$('meter').value, measureLen = beats * g; // 어린이 모드도 사용자가 고른 최소 음표를 따름
   const ms = notes.map(n => n.m);
-  let mode = kids ? ($('kidsLH').checked ? 'grand' : 'treble') : $('staff').value;
+  // 가요 모드: 분리된 베이스로 왼손 (어린이: 마디마다 뿌리음, 초급: 마디마다, 중급·고급: 쿵짝, 원본: 실제 베이스)
+  const acc = vocalMode && accomp?.chroma.frames.length ? accomp : null;
+  const accStyle = !acc ? null : kids ? ($('kidsLH').checked ? 'root' : null) : $('level').value === 'beginner1' ? 'root' : 'kung';
+  let mode = kids ? ($('kidsLH').checked ? 'grand' : 'treble') : accStyle && $('staff').value === 'auto' ? 'grand' : $('staff').value;
   if (mode === 'auto') {
     // 동시에 울리는 음이 있고 음역이 가운데 도 위아래로 걸칠 때만 큰보표, 단선율은 보표 하나
     const sorted = [...notes].sort((a, b) => a.start - b.start);
@@ -1591,7 +1706,7 @@ function buildScore() {
     mode = poly && ms.some(m => m < 60) && ms.some(m => m >= 60) ? 'grand' : (!ms.length || median(ms) >= 57 ? 'treble' : 'bass');
   }
   const staves = mode === 'grand' ? ['G', 'F'] : mode === 'bass' ? ['F'] : ['G'];
-  const staffOf = m => !kids && mode === 'grand' && m < 60 ? 1 : 0; // 어린이 모드: 멜로디는 모두 오른손(위 보표)
+  const staffOf = m => !kids && !accStyle && mode === 'grand' && m < 60 ? 1 : 0; // 어린이 모드·가요 반주: 멜로디는 모두 오른손(위 보표)
   const ctx = Theory.context(outputKey);
 
   let rows = notes.map(n => {
@@ -1615,10 +1730,16 @@ function buildScore() {
   if (kids) {
     rows = Kids.rhythm(rows, g, measureLen, $('kidsRhythm').value === 'beat');
     if ($('kidsFinger').checked) Kids.fingers(rows.map(r => Theory.spell(r.m, ctx).d)).forEach((f, i) => { rows[i].finger = f; });
-    if ($('kidsLH').checked) {
+    if ($('kidsLH').checked && !accStyle) {
       const last = rows.reduce((a, r) => Math.max(a, r.e), measureLen);
       rows.push(...Kids.leftHand(rows, Math.ceil(last / measureLen), measureLen, ctx));
     }
+  }
+  if (accStyle && mode === 'grand') {
+    const ch = acc.chroma, fpos = ch.frames.map((_, i) => posAt(i * ch.hop + ch.win / 2, g));
+    const spanChroma = (a, b) => { const c = new Array(12).fill(0); fpos.forEach((p, i) => { if (p >= a && p < b) for (let k = 0; k < 12; k++) c[mod(k + accShift)] += ch.frames[i][k]; }); return c; };
+    const last = Math.max(rows.reduce((a, r) => Math.max(a, r.e), measureLen), fpos[fpos.length - 1] || 0);
+    rows.push(...Accomp.leftHand(spanChroma, Math.ceil(last / measureLen), measureLen, beats, g, ctx, accStyle));
   }
   rows.sort((a, b) => a.staff - b.staff || a.m - b.m || a.s - b.s);
   const merged = []; // 양자화 후 겹치는 같은 음 합치기
@@ -1957,7 +2078,7 @@ function toMusicXML() {
   const grand = staves.length === 2, bpm = getBpm();
   let xml = '<?xml version="1.0" encoding="UTF-8"?>'
     + '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">'
-    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.36</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
+    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.37</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
   measures.forEach((staffPieces, i) => {
     xml += `<measure number="${i + 1}">`;
     if (i === 0) {

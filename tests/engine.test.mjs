@@ -10,6 +10,8 @@ const ar0 = html.indexOf('const Arrange = (() => {'), ar1 = html.indexOf('})();'
 const Arrange = new Function(html.slice(ar0, ar1).replace('const Arrange =', 'return'))();
 const kd0 = html.indexOf('const Kids = (() => {'), kd1 = html.indexOf('})();', kd0) + 5;
 const Kids = new Function(html.slice(kd0, kd1).replace('const Kids =', 'return'))();
+const ac0 = html.indexOf('const Accomp = (() => {'), ac1 = html.indexOf('})();', ac0) + 5;
+const Accomp = new Function(html.slice(ac0, ac1).replace('const Accomp =', 'return'))();
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const nm = m => NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
 
@@ -187,6 +189,26 @@ for (const [file, name] of [['canon-ai-notes.json', '캐논 변주'], ['simple-m
   const r = await run(synth([60, 62, 64, 65, 67, 69, 71, 72].map((m, i) => ({ m, s: 0.4 + i * 0.4, d: 0.35, cents: [0, 45, -40, 10, -48, 30, 46, -20][i] }))));
   const silent = r.snap.notes.filter(n => n.m !== Math.round(n.pitch - n.drift) && !n.unsure);
   check('음정 보정으로 바뀐 음은 모두 경고 표시', silent.length === 0, `경고 없이 바뀐 음 ${silent.length}개`);
+}
+
+// ── 가요 모드 반주: 드럼 템포, 반주 화음, 왼손 음역 ──
+{
+  const rate = 11025, sec = 20;
+  for (const bpm of [92, 128, 150]) { // 쿵(낮은 북)·짝(높은 잡음) 드럼, 박마다
+    const x = new Float32Array(rate * sec); let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+    for (let k = 0; k * 60 / bpm + 0.3 < sec; k++) { const t0 = Math.round((0.3 + k * 60 / bpm) * rate);
+      for (let i = 0; i < 0.08 * rate && t0 + i < x.length; i++) x[t0 + i] += (k % 2 ? 0.4 * rnd() : 0.8 * Math.sin(2 * Math.PI * 60 * i / rate)) * Math.exp(-i / (0.02 * rate)); }
+    const r = Accomp.drumTempo(x, rate);
+    const ph = r ? Math.abs(((r.offset - 0.3) / (60 / bpm) % 1 + 1.5) % 1 - 0.5) : 1;
+    check(`드럼 템포 ${bpm} BPM (±2) · 첫 박 위치`, r && Math.abs(r.bpm - bpm) <= 2 && ph < 0.1, r ? `${r.bpm} BPM, 박 어긋남 ${(ph * 100).toFixed(0)}%` : '못 찾음');
+  }
+  const ctxE = { tonic: 4, minor: false }, ch = pcs => { const c = Array(12).fill(0.2); pcs.forEach((p, i) => { c[p] += i ? 1 : 1.5; }); return c; };
+  const cases = [[[4, 8, 11], 4, 'E'], [[9, 1, 4], 9, 'A'], [[11, 3, 6], 11, 'B'], [[1, 4, 8], 1, 'C#m']];
+  const ok = cases.filter(([p, root]) => Accomp.chordOf(ch(p), ctxE)?.root === root).length;
+  check('반주 크로마 → 화음 뿌리음 (E장조 I·IV·V·vi)', ok === cases.length, `${ok}/${cases.length}`);
+  const lh = Accomp.leftHand(() => ch([4, 8, 11]), 2, 8, 4, 2, ctxE, 'kung');
+  const inRange = lh.every(r => r.m >= 43 && r.m <= 61), kung = lh.filter(r => r.s % 4 === 0).every(r => r.m === 52);
+  check('쿵짝 왼손: 낮은음자리표 안(G2~C#4), 1·3박은 뿌리음', inRange && kung && lh.length === 16, `${lh.length}음, 음역 ${Math.min(...lh.map(r => r.m))}~${Math.max(...lh.map(r => r.m))}`);
 }
 
 const fail = results.filter(r => !r.ok).length;

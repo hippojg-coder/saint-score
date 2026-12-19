@@ -3,7 +3,7 @@
 let worker = null;
 function getWorker() { return worker ??= new Worker(new URL('sep-worker.mjs', import.meta.url), { type: 'module' }); }
 
-// buf: AudioBuffer → { vocals: AudioBuffer(모노 44.1kHz), share: 보컬 에너지 비율, backend }
+// buf: AudioBuffer → { vocals, bass, other: AudioBuffer(모노 44.1kHz), drums: Float32Array, rate, share: 보컬 에너지 비율, backend }
 export async function separateVocals(buf, { status = () => {}, cancelled = () => false } = {}) {
   const rate = 44100, len = Math.ceil(buf.duration * rate);
   const off = new OfflineAudioContext(2, len, rate);
@@ -18,9 +18,8 @@ export async function separateVocals(buf, { status = () => {}, cancelled = () =>
       if (data.type === 'status') { if (!cancelled()) status(data.text); return; }
       stop();
       if (data.type === 'error') return reject(Error(data.message));
-      const vocals = new AudioBuffer({ numberOfChannels: 1, length: data.vocals.length, sampleRate: rate });
-      vocals.copyToChannel(data.vocals, 0);
-      resolve({ vocals, share: data.share, backend: data.backend });
+      const ab = x => { const b = new AudioBuffer({ numberOfChannels: 1, length: x.length, sampleRate: rate }); b.copyToChannel(x, 0); return b; };
+      resolve({ vocals: ab(data.vocals), bass: ab(data.bass), other: ab(data.other), drums: data.drums, rate, share: data.share, backend: data.backend });
     };
     w.onerror = e => { stop(); worker?.terminate(); worker = null; reject(Error(e.message || '보컬 분리 작업자 오류')); };
     w.postMessage({ type: 'separate', left, right }, [left.buffer, right.buffer]);
