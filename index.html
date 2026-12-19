@@ -128,7 +128,7 @@
 <body>
 <header class="hero">
   <div style="position:relative;z-index:1">
-    <span class="pill">Saint Score 0.20 · 무료 공개</span>
+    <span class="pill">Saint Score 0.21 · 무료 공개</span>
     <h1>소리를 악보로,<br>쉽게 치는 악보까지<small>허밍·피아노·노래를 악보와 MIDI로</small></h1>
     <p>부르거나 쳐서 녹음하면 AI가 음을 찾아 악보로 적고, 아이도 칠 수 있는 쉬운 악보로 바꿔 줍니다.</p>
   </div>
@@ -165,13 +165,13 @@
   <div class="row">
     <label>분석 엔진
       <select id="mode">
-        <option value="ai" selected>Basic Pitch AI · 노래 / 보컬 / 악기 (권장)</option>
-        <option value="mono">단선율 분석 · 허밍 / 무반주 노래 (오프라인)</option>
+        <option value="mono" selected>단선율 · 허밍 / 노래 / 한 손 연주 (권장)</option>
+        <option value="ai">AI · 반주 있는 원곡 / 여러 악기</option>
       </select>
     </label>
     <label><input type="checkbox" id="correct" checked> 음정 보정 (단선율: 조성·음정 쏠림 반영)</label>
   </div>
-  <p><small>혼자 부른 노래나 허밍은 단선율 분석이, 반주가 있는 음악은 AI 모드가 더 잘 맞습니다. AI는 보컬과 반주를 함께 검출하며, 보컬만 따로 분리하지는 않습니다. 모델을 처음 불러올 때는 인터넷 연결이 필요합니다.
+  <p><small>허밍·혼자 부른 노래·한 손 연주는 단선율이, 반주가 있는 원곡은 AI가 더 잘 맞습니다. AI로 분석했는데 혼자 부른 소리로 보이면 자동으로 단선율로 다시 분석해요. AI는 보컬과 반주를 함께 검출하며, 보컬만 따로 분리하지는 않습니다. 모델을 처음 불러올 때는 인터넷 연결이 필요합니다.
     <a href="https://basicpitch.spotify.com/" target="_blank" rel="noopener">외부 AI로 변환한 뒤 MIDI 가져오기</a>도 가능합니다.</small></p>
   <p id="source"></p>
   <p id="status">음원을 선택하거나 녹음하세요.</p>
@@ -472,6 +472,7 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
     let out = [];
     for (let i = 0; i < notes.length; i++) {
       const n = notes[i], d = n.end - n.start, prev = notes[i - 1], next = notes[i + 1];
+      if (n.energy < 0.2 && d < 0.35) continue; // 숨소리·시작 잡음처럼 아주 약한 소리
       if (d < 0.13) {
         const touchPrev = prev && n.start - prev.end < 0.05, touchNext = next && next.start - n.end < 0.05;
         if (touchPrev || touchNext) { // 이웃과 붙은 짧은 음 = 경과음 → 흡수
@@ -1024,6 +1025,11 @@ async function analyze(buf, id = generation) {
     assignIds(result, 'a');
     sourceKind = 'ai'; aiRaw = result; monoRaw = null;
     setupAi();
+    if (aiLine && !userPickedAi) { // 혼자 부른 소리: AI는 배음을 따로 잡으므로 단선율로 다시
+      $('mode').value = 'mono';
+      autoMono = true;
+      return analyze(buf, id);
+    }
   } else {
     assignIds(result.notes, 'n');
     sourceKind = 'mono'; aiRaw = null; monoRaw = result.notes; aiLine = false;
@@ -1035,11 +1041,12 @@ async function analyze(buf, id = generation) {
   showResultStatus();
 }
 
-let trimNote = '';
+let trimNote = '', autoMono = false;
 function showResultStatus() {
   const tempoMsg = detectedTempo && $('autoTempo').checked ? ` · 템포 ${beatMapData ? '약 ' : ''}${detectedTempo.bpm} BPM 자동 추정${beatMapData ? ' (빨라지고 느려지는 것 따라감)' : ''}` : '';
   setStatus((aiRaw ? `${aiRaw.length}개 AI 검출 → ${notes.length}개 정리`
-    : original.length ? `${original.length}개 음표 검출` : '음표 검출 실패 · 녹음 음량과 분석 엔진을 확인하세요') + tempoMsg + trimNote);
+    : original.length ? `${original.length}개 음표 검출` : '음표 검출 실패 · 녹음 음량과 분석 엔진을 확인하세요') + tempoMsg + trimNote
+    + (autoMono && sourceKind === 'mono' ? ' · 혼자 부른 소리라 단선율 분석으로 자동 전환함' : ''));
   $('monoHint').hidden = !(sourceKind === 'ai' && aiLine);
 }
 
@@ -1059,7 +1066,7 @@ function reanalyze() { if (lastBuffer) { generation++; analyze(lastBuffer, gener
 function resetSource(label) {
   generation++;
   aiRaw = null; monoRaw = null; lastBuffer = null; original = []; notes = []; sourceKind = null;
-  detectedTempo = null; timeOffset = 0; aiLine = false; beatMapData = null; trimNote = '';
+  detectedTempo = null; timeOffset = 0; aiLine = false; beatMapData = null; trimNote = ''; autoMono = false;
   $('monoHint').hidden = true;
   closePop();
   edits.clear(); deleted.clear();
@@ -1661,7 +1668,7 @@ function toMusicXML() {
   const grand = staves.length === 2, bpm = getBpm();
   let xml = '<?xml version="1.0" encoding="UTF-8"?>'
     + '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">'
-    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.20</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
+    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.21</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
   measures.forEach((staffPieces, i) => {
     xml += `<measure number="${i + 1}">`;
     if (i === 0) {
@@ -1977,7 +1984,8 @@ $('demo').onclick = () => {
   analyze(b, id);
 };
 
-$('mode').onchange = reanalyze;
+let userPickedAi = false; // 사용자가 직접 AI를 고르면 자동 전환하지 않음
+$('mode').onchange = () => { userPickedAi = $('mode').value === 'ai'; reanalyze(); };
 $('reMono').onclick = () => { $('mode').value = 'mono'; reanalyze(); };
 $('correct').onchange = applyLevel;
 $('autoTempo').onchange = () => { applyTempo(); render(); };
