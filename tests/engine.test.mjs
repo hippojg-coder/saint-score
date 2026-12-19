@@ -136,6 +136,18 @@ for (const [name, dur, n, beats] of [['박자 지도: 16분음표 16개 = 4박',
   check('피아노 곡 템포 약 128 BPM(전체·멜로디 모두), 8분 격자 충돌 10% 미만', Math.abs(tp.bpm - 128) < 6 && Math.abs(tm.bpm - 128) < 6 && clash < 0.1, `전체 ${tp.bpm} / 멜로디 ${tm.bpm} BPM, 8분 칸 충돌 ${(clash * 100).toFixed(1)}%`);
 }
 
+// 어린이 모드 음역 맞추기: 옥타브를 옮기고 접어도 멜로디의 오르내림 방향이 유지돼야 함 (두 피아노 곡)
+for (const [file, name] of [['canon-ai-notes.json', '캐논 변주'], ['simple-major-ai-notes.json', '단순 장조 멜로디']]) {
+  const fx = JSON.parse(fs.readFileSync(new URL('./fixtures/' + file, import.meta.url), 'utf8'));
+  const raw = fx.notes.map(([m, start, end, c]) => ({ m, start, end, c }));
+  const mel = Arrange.fixJumps(Arrange.transform(raw, { level: 'beginner1', filter: true, line: false }));
+  const sh = Arrange.kidOctave(mel.map(n => n.m)), kid = mel.map(n => Arrange.kidFold(n.m + sh));
+  let same = 0, tot = 0;
+  for (let i = 1; i < mel.length; i++) { const a = Math.sign(mel[i].m - mel[i - 1].m), b = Math.sign(kid[i] - kid[i - 1]); if (a) { tot++; if (a === b) same++; } }
+  const folded = mel.filter((n, i) => kid[i] !== n.m + sh).length;
+  check(`어린이 음역 맞추기 후 선율 방향 유지 (${name})`, same / tot >= 0.97, `방향 일치 ${(100 * same / tot).toFixed(1)}%, 옥타브 접힌 음 ${folded}/${mel.length}`);
+}
+
 // 음정 보정 정직성: 보정으로 바뀐 음(단순 반올림과 다른 음)은 모두 '확인 필요'로 표시돼야 함
 {
   const r = await run(synth([60, 62, 64, 65, 67, 69, 71, 72].map((m, i) => ({ m, s: 0.4 + i * 0.4, d: 0.35, cents: [0, 45, -40, 10, -48, 30, 46, -20][i] }))));

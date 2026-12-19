@@ -18,7 +18,7 @@ node tests/engine.test.mjs
 
 GitHub에 올릴 때마다 자동으로 실행됩니다.
 
-`tests/fixtures/canon-ai-notes.json`은 AI로 만든 피아노 곡(Baroque Canon Variations)을 Basic Pitch로 분석한 음 데이터로, 여러 성부 음악에서 어린이용 멜로디를 뽑는 시험에 씁니다.
+`tests/fixtures/canon-ai-notes.json`은 AI로 만든 피아노 곡(Baroque Canon Variations)을 Basic Pitch로 분석한 음 데이터로, 여러 성부 음악에서 어린이용 멜로디를 뽑는 시험에 씁니다. `simple-major-ai-notes.json`(Simple Major Melody)도 같은 용도입니다.
 
 ---
 © 2026 김론론. All rights reserved. (Basic Pitch 관련 파일은 Apache-2.0, 글꼴 Pretendard·Noto Music은 SIL OFL 1.1)
