@@ -130,7 +130,7 @@
 <body>
 <header class="hero">
   <div style="position:relative;z-index:1">
-    <span class="pill">Saint Score 0.32 · 무료 공개</span>
+    <span class="pill">Saint Score 0.33 · 무료 공개</span>
     <h1>소리를 악보로,<br>쉽게 치는 악보까지<small>허밍·피아노·노래를 악보와 MIDI로</small></h1>
     <p>부르거나 쳐서 녹음하면 AI가 음을 찾아 악보로 적고, 아이도 칠 수 있는 쉬운 악보로 바꿔 줍니다.</p>
   </div>
@@ -209,6 +209,7 @@
       <label><input type="checkbox" id="kidsFinger" checked> 손가락 번호</label>
       <label><input type="checkbox" id="kidsColor" checked> 계이름 색</label>
       <label title="부른 조 그대로(♯·♭이 붙을 수 있음). 옥타브는 '음역' 설정을 따라요"><input type="checkbox" id="kidsKeep"> 원래 조 유지</label>
+      <label>리듬 <select id="kidsRhythm"><option value="eighth" selected>8분음표 자리까지 (원곡에 가까움)</option><option value="beat">박에 맞춤 (아주 쉬움)</option></select></label>
       <span class="kidsKey">원곡 조성 <b id="kidsKeyName">-</b> <span id="kidsKeyMove">→ 다장조로 옮김</span> · 틀리면 <select id="kidsKeySel" aria-label="원곡 조성 바꾸기"><option value="auto">자동 추정</option></select></span>
     </span>
     <small>멜로디만 남겨 다장조(C)로 옮기고, 오른손으로 치기 좋은 높이(낮은 솔~높은 도)에서 박에 맞춘 쉬운 리듬으로 적어요. 왼손은 마디마다 화음 바닥음 하나. 원곡 노래는 보컬만 뽑은 파일(인터넷에서 'vocal remover' 검색)이나 따라 부른 허밍을 넣으면 훨씬 정확해요.</small>
@@ -908,6 +909,15 @@ const Arrange = (() => {
     return out;
   }
 
+  // 멜로디 음 사이의 짧은 틈을 앞 음을 늘려 메움 (AI는 음 끝을 일찍 끊는 경향 → 악보에 쓸데없는 쉼표).
+  // 0.6초 넘는 틈이나, 음 길이보다 훨씬 긴 틈은 진짜 쉼으로 보고 남김
+  function joinGaps(ns) {
+    return ns.map((n, i) => {
+      const nx = ns[i + 1], gap = nx ? nx.start - n.end : Infinity;
+      return gap > 0 && gap <= 0.6 && gap <= Math.max(0.25, 1.2 * (n.end - n.start)) ? { ...n, end: nx.start } : { ...n };
+    });
+  }
+
   // 한 줄 선율에서 앞뒤 음보다 7반음 이상 튀는 짧은 음: 옥타브 착오면 옥타브 보정, 아니면 제거
   function fixJumps(notes) {
     const out = notes.map(n => ({ ...n }));
@@ -938,7 +948,7 @@ const Arrange = (() => {
     const base = level === 'original' || !filter ? notes : clean(notes);
     if (level === 'original' || level === 'advanced') return base.map(n => ({ ...n }));
     const sky = skyline(base); // 여러 성부 음악: 맨 위 성부를 멜로디로
-    const lead = filter ? fixJumps(sky) : sky; // 앞뒤보다 튀는 짧은 음(끼어든 안쪽 성부·배음 착오)은 옥타브 보정 또는 제거
+    const lead = joinGaps(filter ? fixJumps(sky) : sky); // 앞뒤보다 튀는 짧은 음(끼어든 안쪽 성부·배음 착오)은 옥타브 보정 또는 제거, 짧은 틈은 이어 붙임
     if (level !== 'intermediate') return lead;
     const bass = [];
     for (const n of lead) {
@@ -1368,12 +1378,13 @@ function applyLevel() {
 const Kids = (() => {
   // 멜로디(시작 순서)를 박에 맞춤: 가까운 박으로 옮겨도 앞·뒤 음과 부딪히지 않으면 옮김(엇박 → 정박),
   // 짧은 쉼은 앞 음을 늘려 메우고, 마디를 넘는 음은 마디 끝에서 자름(붙임줄 없음)
-  function rhythm(rows, g, measureLen) {
-    const src = [...rows].sort((a, b) => a.s - b.s), out = [];
+  // easy=true: 엇박 음을 가까운 정박으로 (아주 쉬움). false: 8분음표 자리까지만 맞춤 (원곡 리듬에 가까움)
+  function rhythm(rows, g, measureLen, easy = false) {
+    const src = [...rows].sort((a, b) => a.s - b.s), out = [], step = easy ? g : Math.max(1, g / 2);
     src.forEach((r, i) => {
       const prev = out[out.length - 1], nextS = src[i + 1]?.s ?? Infinity;
       let s = r.s;
-      const beat = Math.round(s / g) * g;
+      const beat = Math.round(s / step) * step;
       if ((!prev || beat > prev.s) && nextS >= beat + 1) s = beat;
       if (prev && s <= prev.s) { if (r.e > prev.s + 1 || (src[i + 1]?.s ?? Infinity) > prev.s + 1) s = prev.s + 1; else return; } // 같은 칸에 몰리면 다음 칸으로 (멜로디 보존)
       out.push({ ...r, s });
@@ -1383,7 +1394,7 @@ const Kids = (() => {
       let e = Math.max(r.e, r.s + 1);
       if (nx && nx.s - e <= g) e = nx.s;        // 반 박 이하의 쉼은 메움
       if (nx) e = Math.min(e, nx.s);
-      e = Math.min(e, mEnd);
+      if (easy) e = Math.min(e, mEnd); // 아주 쉬운 리듬: 마디를 넘는 음은 마디 끝에서 자름(붙임줄 없음). 기본은 붙임줄로 이어 쉼표가 생기지 않게
       r.e = Math.max(r.s + 1, e);
     });
     return out;
@@ -1547,7 +1558,7 @@ function buildScore() {
     rows = out;
   }
   if (kids) {
-    rows = Kids.rhythm(rows, g, measureLen);
+    rows = Kids.rhythm(rows, g, measureLen, $('kidsRhythm').value === 'beat');
     if ($('kidsFinger').checked) Kids.fingers(rows.map(r => Theory.spell(r.m, ctx).d)).forEach((f, i) => { rows[i].finger = f; });
     if ($('kidsLH').checked) {
       const last = rows.reduce((a, r) => Math.max(a, r.e), measureLen);
@@ -1891,7 +1902,7 @@ function toMusicXML() {
   const grand = staves.length === 2, bpm = getBpm();
   let xml = '<?xml version="1.0" encoding="UTF-8"?>'
     + '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">'
-    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.32</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
+    + `<score-partwise version="4.0"><work><work-title>${xmlEsc(scoreTitle())}</work-title></work><identification><encoding><software>Saint Score 0.33</software></encoding></identification><part-list><score-part id="P1"><part-name>${grand ? 'Piano' : 'Melody'}</part-name></score-part></part-list><part id="P1">`;
   measures.forEach((staffPieces, i) => {
     xml += `<measure number="${i + 1}">`;
     if (i === 0) {
@@ -2231,7 +2242,7 @@ function syncKidsUI() {
   if (on) { $('printBars').value = '2'; if ($('solfege').value === 'off') $('solfege').value = 'movable'; }
 }
 $('kids').onchange = () => { stopPlayback(); syncKidsUI(); closePop(false); applyLevel(); };
-for (const id of ['kidsLH', 'kidsFinger', 'kidsColor']) $(id).onchange = render;
+for (const id of ['kidsLH', 'kidsFinger', 'kidsColor', 'kidsRhythm']) $(id).onchange = render;
 $('kidsKeep').onchange = applyLevel;
 syncKidsUI();
 $('bpm').onchange = () => { $('bpm').value = getBpm(); if (detectedTempo && +$('bpm').value !== detectedTempo.bpm) $('autoTempo').checked = false; render(); };

@@ -8,6 +8,8 @@ const Hum = globalThis.Hum, SR = 16000;
 // 편곡(멜로디 추출) 모듈도 index.html에서 그대로 불러옴
 const ar0 = html.indexOf('const Arrange = (() => {'), ar1 = html.indexOf('})();', ar0) + 5;
 const Arrange = new Function(html.slice(ar0, ar1).replace('const Arrange =', 'return'))();
+const kd0 = html.indexOf('const Kids = (() => {'), kd1 = html.indexOf('})();', kd0) + 5;
+const Kids = new Function(html.slice(kd0, kd1).replace('const Kids =', 'return'))();
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const nm = m => NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
 
@@ -161,6 +163,23 @@ for (const [file, name] of [['canon-ai-notes.json', '캐논 변주'], ['simple-m
   const kmed = [...kid].sort((a, b) => a - b)[kid.length >> 1];
   check(`어린이 음역 맞추기 후 선율 방향 유지 (${name})`, same / tot >= 0.97, `방향 일치 ${(100 * same / tot).toFixed(1)}%, 옥타브 접힌 음 ${folded}/${mel.length}`);
   check(`어린이 멜로디 중심이 높은음자리표 안 (${name})`, kmed >= 64 && kmed <= 79, `중심 음 ${nm(kmed)} (E4~G5 사이여야 함)`);
+}
+
+// 기준 채보(Basic Pitch)와 비교: 초급·어린이 멜로디가 맨 위 성부와 얼마나 맞는지 (악보 박자에 맞춘 뒤)
+{
+  const ref = JSON.parse(fs.readFileSync(new URL('./fixtures/simple-major-basicpitch-ref.json', import.meta.url), 'utf8')).notes.map(([m, s0, e]) => ({ m, s: s0, e }));
+  const refMel = ref.filter(n => !ref.some(o => o !== n && o.m > n.m && o.s < n.s + 0.03 && o.e > n.s + 0.05));
+  const raw = JSON.parse(fs.readFileSync(new URL('./fixtures/simple-major-ai-notes.json', import.meta.url), 'utf8')).notes.map(([m, start, end, c]) => ({ m, start, end, c }));
+  const mel = Arrange.transform(raw, { level: 'beginner1', filter: true, line: false });
+  const tp = Hum.tempo(raw), u = 30 / tp.bpm; // 8분음표 칸
+  const rows = mel.map(n => { const s0 = Math.round((n.start - tp.offset) / u); return { m: n.m, s: s0, e: Math.max(s0 + 1, Math.round((n.end - tp.offset) / u)) }; });
+  const F1 = (est, tol) => { const used = new Set(); let hit = 0; for (const n of est) { let b = -1, bd = tol; refMel.forEach((r, j) => { const d = Math.abs(r.s - n.s); if (!used.has(j) && r.m === n.m && d <= bd) { bd = d; b = j; } }); if (b >= 0) { used.add(b); hit++; } } const P = hit / est.length, R = hit / refMel.length; return 2 * P * R / (P + R); };
+  const sound = est => { let on = 0, tot = 0; for (let t = 0; t < 60; t += 0.01) { if (!refMel.some(r => r.s <= t && r.e > t)) continue; tot++; if (est.some(n => n.s <= t && n.e > t)) on++; } return on / tot; };
+  for (const [name, rr] of [['초급', rows], ['어린이 (8분음표 자리)', Kids.rhythm(rows, 2, 8, false)]]) {
+    const est = rr.map(r => ({ m: r.m, s: r.s * u + tp.offset, e: r.e * u + tp.offset }));
+    const f = F1(est, 0.1), v = sound(est);
+    check(`기준 채보 대비 ${name}: 멜로디 음 일치 90% 이상, 멜로디 소리 85% 이상`, f >= 0.9 && v >= 0.85, `음 일치 F ${(f * 100).toFixed(0)}%, 멜로디 구간 소리 ${(v * 100).toFixed(0)}%`);
+  }
 }
 
 // 음정 보정 정직성: 보정으로 바뀐 음(단순 반올림과 다른 음)은 모두 '확인 필요'로 표시돼야 함
