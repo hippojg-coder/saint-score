@@ -387,7 +387,7 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
     if (best < 0) { // 임계값 이하가 없으면 전체 최솟값 (너무 높으면 무성음)
       let mv = Infinity;
       for (let t = minLag; t < maxLag; t++) if (d[t] < mv) { mv = d[t]; best = t; }
-      if (mv > 0.36) return null;
+      if (mv > 0.35) return null;
     }
     const a = d[best - 1], b = d[best], c = d[best + 1], den = a - 2 * b + c;
     const lag = best + (den > 0 ? Math.max(-0.5, Math.min(0.5, (a - c) / (2 * den))) : 0);
@@ -554,7 +554,7 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
     let out = [];
     for (let i = 0; i < notes.length; i++) {
       const n = notes[i], d = n.end - n.start, prev = notes[i - 1], next = notes[i + 1];
-      if (n.energy < 0.2 && d < 0.36 && n.c < 0.8) continue; // 숨소리처럼 아주 약하고 음높이도 불분명한 소리 (분명한 음은 작아도 남김)
+      if (n.energy < 0.2 && d < 0.35 && n.c < 0.8) continue; // 숨소리처럼 아주 약하고 음높이도 불분명한 소리 (분명한 음은 작아도 남김)
       if (d < 0.13) {
         const touchPrev = prev && n.start - prev.end < 0.05, touchNext = next && next.start - n.end < 0.05;
         // 이웃과 붙은 짧은 음 중 '미끄러지는 소리'(음높이가 흔들리거나 불분명, 아주 짧음)만 경과음으로 흡수.
@@ -574,7 +574,7 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
     out = out.filter((n, i) => {
       if (n.end - n.start >= 0.2) return true;
       const ref = ((out[i - 1]?.energy ?? n.energy) + (out[i + 1]?.energy ?? n.energy)) / 2;
-      return n.energy >= 0.36 * ref;
+      return n.energy >= 0.35 * ref;
     });
     return out;
   }
@@ -583,7 +583,7 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
   function legato(notes, maxGap = 0.25) {
     return notes.map((n, i) => {
       const next = notes[i + 1], gap = next ? next.start - n.end : Infinity;
-      const fill = gap > 0 && (gap <= 0.1 || (gap <= maxGap && gap < 0.36 * (n.end - n.start)));
+      const fill = gap > 0 && (gap <= 0.1 || (gap <= maxGap && gap < 0.35 * (n.end - n.start)));
       return fill ? { ...n, end: next.start } : { ...n };
     });
   }
@@ -725,7 +725,7 @@ const median = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.
       const delta = res.length >= 3 ? median(res) : 0;
       for (let i = a + 1; i <= last; i++) {
         const u8 = (on[i] - on[a]) / (2 * sub) - delta, r8 = Math.round(u8);
-        let b = base + (Math.abs(u8 - r8) < 0.36 ? r8 / 2 : Math.round(u8 * 2) / 4); // 8분 자리에 가까우면 8분 (사람의 박자 흔들림)
+        let b = base + (Math.abs(u8 - r8) < 0.34 ? r8 / 2 : Math.round(u8 * 2) / 4); // 8분 자리에 가까우면 8분 (사람의 박자 흔들림)
         if (b <= B[i - 1]) b = B[i - 1] + 0.25; // 같은 자리에 두 음이 몰리면 다음 16분으로
         B[i] = b;
       }
@@ -862,7 +862,7 @@ const Arrange = (() => {
   function clean(notes) {
     return notes.filter(n => {
       if (n.end - n.start > 0.16 || !Number.isFinite(n.c) || n.c >= 0.5) return true;
-      const near = notes.filter(v => v !== n && Math.abs(v.start - n.start) < 0.36);
+      const near = notes.filter(v => v !== n && Math.abs(v.start - n.start) < 0.35);
       return !(near.length >= 2 && near.every(v => Math.abs(v.m - n.m) >= 12) && near.some(v => v.c > n.c + 0.15));
     });
   }
@@ -916,7 +916,7 @@ const Arrange = (() => {
     for (let i = 0; i < cand.length; i++) {
       const n = cand[i], p = out[out.length - 1], q = cand[i + 1];
       // 맨 위 성부가 잠깐 쉬는 틈에 드러난 안쪽 성부 음: 앞뒤 멜로디보다 5반음 넘게 낮고 짧으면 건너뜀
-      if (p && q && n.end - n.start < 0.36 && n.m < Math.min(p.m, q.m) - 5 && q.start - p.end < 0.6) continue;
+      if (p && q && n.end - n.start < 0.35 && n.m < Math.min(p.m, q.m) - 5 && q.start - p.end < 0.6) continue;
       if (p && n.start - p.start < 0.05) continue;
       const v = { ...n };
       if (p && p.end > v.start) p.end = v.start;
@@ -937,7 +937,7 @@ const Arrange = (() => {
   // 한 줄 선율에서 앞뒤 음보다 7반음 이상 튀는 짧은 음: 옥타브 착오면 옥타브 보정, 아니면 제거
   function fixJumps(notes) {
     const out = notes.map(n => ({ ...n }));
-    const short = n => n.end - n.start <= 0.36;
+    const short = n => n.end - n.start <= 0.35;
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < out.length; i++) {
         const n = out[i], p = out[i - 1], q = out[i + 1];
@@ -2053,7 +2053,7 @@ const Live = (() => {
     const ok = recent.filter(Number.isFinite);
     let sp = Number.isFinite(q) && ok.length >= 2 ? median(ok) : NaN;
     // 같은 음이 이어지는 동안은 살짝 부드럽게 (색 깜빡임 방지), 음이 바뀌면 바로 따라감
-    if (Number.isFinite(sp) && Number.isFinite(last) && Math.abs(sp - last) < 0.5) sp = last + (sp - last) * 0.36;
+    if (Number.isFinite(sp) && Number.isFinite(last) && Math.abs(sp - last) < 0.5) sp = last + (sp - last) * 0.35;
     hist.push({ t, p: sp, rms });
     while (hist.length && hist[0].t < t - WIN - 1) hist.shift();
     readout(sp, rms, t);
@@ -2112,7 +2112,7 @@ const Live = (() => {
       const a = hist[i - 1], b = hist[i];
       if (!Number.isFinite(a.p) || !Number.isFinite(b.p) || Math.abs(a.p - b.p) > 1.5 || b.t < now - WIN) continue;
       const dev = Math.abs(b.p - Math.round(b.p));
-      g.strokeStyle = dev <= 0.2 ? '#2f9e44' : dev <= 0.36 ? '#f08c00' : '#e8590c';
+      g.strokeStyle = dev <= 0.2 ? '#2f9e44' : dev <= 0.35 ? '#f08c00' : '#e8590c';
       g.beginPath(); g.moveTo(X(a.t), Y(a.p)); g.lineTo(X(b.t), Y(b.p)); g.stroke();
     }
     const cur = hist.length ? hist[hist.length - 1] : null;
